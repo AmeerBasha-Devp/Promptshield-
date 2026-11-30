@@ -1,6 +1,9 @@
 #PROMPTSHIELD: A MULTI-MODEL, CONTEXT-AWARE PRIVACY
 PROTECTION GATEWAY FOR GENERATIVE AI APPLICATIONS
+
+
 ABSTRACT
+
 The increasing use of Generative Artificial Intelligence (AI) applications such as ChatGPT, Claude, Gemini
 and Grok has raised concerns about the privacy of personal information shared through user prompts. Users
 may unintentionally expose sensitive details such as names, phone numbers, email addresses and
@@ -16,12 +19,18 @@ The application will be developed using React.js, Java Spring Boot, Python, NLP 
 It provides a unified chat interface for multiple AI models, automatic data masking and secure response
 processing. The system aims to reduce accidental exposure of personal information while maintaining the
 usefulness of prompts.
+
+
 Objectives: (i) Automatically detect sensitive information using NLP and pattern-based techniques. (ii)
 Mask PII before transmitting prompts to AI models. (iii) Integrate multiple AI providers through a unified
 interface. (iv) Provide secure and optional restoration of original information.
 Technology Stack: React.js, Java Spring Boot, Python, NLP, Regular Expressions, spaCy/Presidio,
 PostgreSQL and AES-GCM Encryption.
+
+
 Innovation: Context-aware PII detection and automatic privacy protection across multiple AI model
 providers through a unified gateway.
+
+
 Expected Outcome: A multi-model AI chat application that protects sensitive personal information
 through automatic detection and masking before prompts are transmitted to external AI services.
