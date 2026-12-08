@@ -1,0 +1,286 @@
+/*
+ * In-browser stand-in for the Spring Boot API (VITE_USE_MOCK=true).
+ * It mirrors the real contract so the UI can be developed and demoed without
+ * the backend. It does NOT call any AI provider: replies are canned.
+ * Data is kept in localStorage for the demo only.
+ */
+import { tokenStore } from "../services/tokenStore";
+import { ApiError } from "../services/apiClient";
+
+const DB_KEY = "ps.mock.db";
+const sleep = (ms, signal) =>
+  new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(t);
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+  });
+
+const uid = () =>
+  globalThis.crypto?.randomUUID?.() || `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+function loadDb() {
+  try {
+    const raw = localStorage.getItem(DB_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    /* fall through to seed */
+  }
+  const db = {
+    users: [
+      { id: "u1", name: "Demo User", email: "demo@promptshield.dev", password: "Demo@1234" },
+    ],
+    chats: {},
+    messages: {},
+  };
+  saveDb(db);
+  return db;
+}
+
+function saveDb(db) {
+  try {
+    localStorage.setItem(DB_KEY, JSON.stringify(db));
+  } catch {
+    /* ignore quota errors in demo mode */
+  }
+}
+
+function currentUserId() {
+  const token = tokenStore.getAccess();
+  if (!token || !token.startsWith("mock.")) throw new ApiError("Unauthorized", 401);
+  return token.slice(5);
+}
+
+const publicUser = ({ id, name, email }) => ({ id, name, email });
+
+/* ---------------------------- Auth ---------------------------- */
+
+export async function login({ email, password }) {
+  await sleep(500);
+  const db = loadDb();
+  const user = db.users.find((u) => u.email.toLowerCase() === email.toLowerCase());
+  if (!user || user.password !== password) throw new ApiError("Invalid email or password.", 401);
+  return { accessToken: `mock.${user.id}`, user: publicUser(user) };
+}
+
+export async function register({ name, email, password }) {
+  await sleep(600);
+  const db = loadDb();
+  if (db.users.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
+    throw new ApiError("An account with this email already exists.", 409);
+  }
+  const user = { id: uid(), name, email, password };
+  db.users.push(user);
+  saveDb(db);
+  return { accessToken: `mock.${user.id}`, user: publicUser(user) };
+}
+
+export async function me() {
+  const id = currentUserId();
+  const user = loadDb().users.find((u) => u.id === id);
+  if (!user) throw new ApiError("Unauthorized", 401);
+  return publicUser(user);
+}
+
+/* ---------------------------- Models ---------------------------- */
+
+export async function listModels() {
+  await sleep(150);
+  currentUserId();
+  return [
+    { id: "gpt-4o", name: "GPT-4o", provider: "OpenAI", description: "Fast, general purpose" },
+    { id: "claude-sonnet", name: "Claude Sonnet", provider: "Anthropic", description: "Balanced reasoning and writing" },
+    { id: "gemini-pro", name: "Gemini Pro", provider: "Google", description: "Long context" },
+  ];
+}
+
+/* ---------------------------- Privacy ---------------------------- */
+
+function luhn(num) {
+  const digits = num.replace(/\D/g, "");
+  if (digits.length < 13 || digits.length > 19) return false;
+  let sum = 0;
+  let alt = false;
+  for (let i = digits.length - 1; i >= 0; i--) {
+    let n = Number(digits[i]);
+    if (alt) {
+      n *= 2;
+      if (n > 9) n -= 9;
+    }
+    sum += n;
+    alt = !alt;
+  }
+  return sum % 10 === 0;
+}
+
+// Order matters: more specific patterns first so they are not partly consumed.
+const RULES = [
+  { type: "API_KEY", re: /\b(?:AKIA[0-9A-Z]{16}|(?:sk|pk|api|key|token)[-_][A-Za-z0-9_-]{16,})\b/g, strict: false },
+  { type: "CARD", re: /\b(?:\d[ -]?){13,19}\b/g, strict: false, validate: luhn },
+  { type: "SSN", re: /\b\d{3}-\d{2}-\d{4}\b/g, strict: false },
+  { type: "EMAIL", re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, strict: false },
+  { type: "PHONE", re: /(?<![\w.])(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\w)/g, strict: false },
+  {
+    type: "PHONE",
+    re: /(?<![\w.])(?:\+?1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}(?!\w)/g,
+    strict: false,
+  },
+  { type: "IP_ADDRESS", re: /\b(?:\d{1,3}\.){3}\d{1,3}\b/g, strict: true },
+  {
+    type: "PERSON",
+    re: /\b((?:[Mm]y name is|[Mm]y name's|I am|I'm)\s+)([A-Z][a-z]+(?:\s[A-Z][a-z]+){0,2})/g,
+    strict: true,
+    group: 2,
+  },
+];
+
+export function detectPii(text, mode) {
+  let out = text;
+  const detections = [];
+  const seen = new Map(); // "TYPE|value" -> placeholder
+  const counters = {};
+
+  const placeholderFor = (type, value) => {
+    const key = `${type}|${value.toLowerCase()}`;
+    if (!seen.has(key)) {
+      counters[type] = (counters[type] || 0) + 1;
+      seen.set(key, `[${type}_${counters[type]}]`);
+    }
+    return seen.get(key);
+  };
+
+  for (const rule of RULES) {
+    if (mode === "BALANCED" && rule.strict) continue;
+    out = out.replace(rule.re, (...args) => {
+      const match = args[0];
+      if (rule.group) {
+        const prefix = args[1];
+        const value = args[rule.group];
+        const ph = placeholderFor(rule.type, value);
+        detections.push({ type: rule.type, placeholder: ph });
+        return prefix + ph;
+      }
+      if (rule.validate && !rule.validate(match)) return match;
+      const ph = placeholderFor(rule.type, match);
+      detections.push({ type: rule.type, placeholder: ph });
+      return ph;
+    });
+  }
+
+  return { sanitizedText: out, piiCount: detections.length, detections };
+}
+
+export async function sanitize({ text, mode }) {
+  await sleep(120);
+  currentUserId();
+  return detectPii(text, mode);
+}
+
+/* ---------------------------- Chats ---------------------------- */
+
+const byRecent = (a, b) => new Date(b.updatedAt) - new Date(a.updatedAt);
+
+export async function listChats() {
+  await sleep(200);
+  const uidv = currentUserId();
+  const db = loadDb();
+  return [...(db.chats[uidv] || [])].sort(byRecent);
+}
+
+export async function createChat({ title, model }) {
+  await sleep(150);
+  const userId = currentUserId();
+  const db = loadDb();
+  const chat = { id: uid(), title: title || "New chat", model, updatedAt: new Date().toISOString() };
+  db.chats[userId] = [chat, ...(db.chats[userId] || [])];
+  db.messages[chat.id] = [];
+  saveDb(db);
+  return chat;
+}
+
+export async function renameChat(id, title) {
+  await sleep(100);
+  const userId = currentUserId();
+  const db = loadDb();
+  const chat = (db.chats[userId] || []).find((c) => c.id === id);
+  if (!chat) throw new ApiError("Chat not found.", 404);
+  chat.title = title;
+  saveDb(db);
+  return chat;
+}
+
+export async function deleteChat(id) {
+  await sleep(150);
+  const userId = currentUserId();
+  const db = loadDb();
+  db.chats[userId] = (db.chats[userId] || []).filter((c) => c.id !== id);
+  delete db.messages[id];
+  saveDb(db);
+  return null;
+}
+
+export async function getMessages(id) {
+  await sleep(200);
+  currentUserId();
+  return loadDb().messages[id] || [];
+}
+
+function cannedReply(sanitizedText, model) {
+  const lower = sanitizedText.toLowerCase();
+  const placeholders = [...new Set(sanitizedText.match(/\[[A-Z_]+_\d+\]/g) || [])];
+  const note = placeholders.length
+    ? `\n\nI noticed placeholders such as ${placeholders.slice(0, 4).join(", ")} in your message. Those are the protected values PromptShield swapped in, so I never saw the originals.`
+    : "";
+
+  if (/(code|function|react|javascript|python|sql)/.test(lower)) {
+    return (
+      `Here is a small example to get you started:\n\n` +
+      "```javascript\nfunction maskEmail(email) {\n  const [user, domain] = email.split(\"@\");\n  return user[0] + \"***@\" + domain;\n}\n```\n\n" +
+      `Let me know if you want it adapted to your stack.${note}`
+    );
+  }
+  return (
+    `This is a demo reply from the mock backend (${model}). With Spring Boot connected, ` +
+    `your prompt would be forwarded to the selected AI provider and the real answer shown here.\n\n` +
+    `What I received:\n\n> ${sanitizedText.slice(0, 280)}${sanitizedText.length > 280 ? "..." : ""}${note}`
+  );
+}
+
+export async function sendMessage(chatId, { content, model, privacyMode }, { signal } = {}) {
+  const userId = currentUserId();
+  await sleep(250, signal);
+
+  // Server-side sanitization is authoritative, even if the client already did it.
+  const result = privacyMode === "OFF" ? { sanitizedText: content, piiCount: 0 } : detectPii(content, privacyMode);
+
+  await sleep(900 + Math.random() * 900, signal);
+
+  const db = loadDb();
+  const chat = (db.chats[userId] || []).find((c) => c.id === chatId);
+  if (!chat) throw new ApiError("Chat not found.", 404);
+
+  const now = new Date().toISOString();
+  const userMessage = {
+    id: uid(),
+    role: "user",
+    content: result.sanitizedText,
+    createdAt: now,
+    privacy: { mode: privacyMode, piiCount: result.piiCount },
+  };
+  const assistantMessage = {
+    id: uid(),
+    role: "assistant",
+    content: cannedReply(result.sanitizedText, model),
+    createdAt: new Date().toISOString(),
+    model,
+  };
+
+  db.messages[chatId] = [...(db.messages[chatId] || []), userMessage, assistantMessage];
+  if (chat.title === "New chat") chat.title = result.sanitizedText.slice(0, 42) || "New chat";
+  chat.updatedAt = now;
+  chat.model = model;
+  saveDb(db);
+
+  return { userMessage, assistantMessage, chat };
+}

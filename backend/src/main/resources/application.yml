@@ -1,0 +1,32 @@
+server:
+  port: 8080
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  application:
+    name: promptshield-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/promptshield}
+    username: ${DB_USERNAME:promptshield}
+    password: ${DB_PASSWORD}      # required; supplied through the environment
+  jpa:
+    hibernate:
+      ddl-auto: update                # dev only. Use Flyway + "validate" in production
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}             # Base64 string, >= 32 bytes. Never commit it.
+    expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:5173}
+
+logging:
+  level:
+    root: INFO
+    org.springframework.security: WARN

@@ -1,0 +1,35 @@
+target/
+node_modules/
+dist/
+.env
+*.env
+.idea/
+.vscode/
+*.log
+
+
+# Java / Maven
+backend/target/
+*.class
+
+# Node / React / Vite
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+*.iml
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
