@@ -1,5 +1,9 @@
 # PromptShield – Module 1: Authentication & Account Management
 
+## Project progress
+
+See [docs/PROGRESS.md](docs/PROGRESS.md) for the current module status, completed checks, and next steps. The tracker records verified results without storing passwords, JWTs, or other credentials.
+
 ## Run it
 
 ### 1. Database

@@ -6,7 +6,7 @@ import * as mock from "../mocks/mockBackend";
  * POST /api/privacy/sanitize   { text, mode }
  *   -> { sanitizedText, piiCount, detections: [{ type, placeholder }] }
  *
- * This is the PII detection engine from Module 1 exposed by Spring Boot.
+ * This calls the backend privacy engine (Modules 5 and 7) exposed by Spring Boot.
  * The UI uses it for the live preview and the review step; the server
  * sanitizes again on send, so the UI cannot be used to bypass protection.
  */
