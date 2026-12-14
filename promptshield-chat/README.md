@@ -1,7 +1,8 @@
 # PromptShield Chat (Module 2)
 
-React chat interface for PromptShield. The browser only talks to your Spring Boot API.
-No AI provider key, SDK or URL exists anywhere in this codebase.
+React chat interface for PromptShield. In backend mode, the browser only talks to Spring Boot.
+No AI provider key, SDK or URL exists in this codebase. The backend currently stores sanitized
+messages and returns a clearly labeled local demo reply; live AI provider calls are not configured.
 
 ## Run
 
@@ -11,7 +12,8 @@ cp .env.example .env.local
 npm run dev            # http://localhost:5173
 ```
 
-- `VITE_USE_MOCK=true` (default in `.env.example`): in-browser mock backend, no server needed.
+- `VITE_USE_MOCK=false` (default in `.env.example`): use Spring Boot and PostgreSQL.
+- `VITE_USE_MOCK=true`: use the in-browser mock backend, no server needed.
   Sign in with `demo@promptshield.dev` / `Demo@1234`. Replies are canned.
 - `VITE_USE_MOCK=false`: real Spring Boot. Vite proxies `/api` to `VITE_PROXY_TARGET` (default `http://localhost:8080`).
 
@@ -21,11 +23,11 @@ npm run dev            # http://localhost:5173
 src/
   main.jsx, App.jsx, config.js
   services/            API service layer
-    apiClient.js         fetch wrapper: JWT header, one-shot refresh on 401, ApiError
+    apiClient.js         fetch wrapper: JWT header, clears expired sessions, ApiError
     tokenStore.js        token persistence (sessionStorage)
     authService.js       login / register / me / logout
     chatService.js       models, chats, messages, send
-    privacyService.js    sanitize (PII engine from Module 1)
+    privacyService.js    sanitize (backend privacy engine)
   mocks/mockBackend.js  demo backend mirroring the contract (toggle with VITE_USE_MOCK)
   context/             state management (Context + useReducer)
     AuthContext.jsx      user + session status
@@ -57,14 +59,13 @@ src/
 
 ## Spring Boot contract
 
-All routes except `/auth/login`, `/auth/register`, `/auth/refresh` need `Authorization: Bearer <jwt>`.
+All routes except `/api/auth/login` and `/api/auth/register` need `Authorization: Bearer <jwt>`.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
 | POST | `/api/auth/login` | `{email, password}` | `{accessToken, refreshToken?, user:{id,name,email}}` |
 | POST | `/api/auth/register` | `{name, email, password}` | same as login |
-| POST | `/api/auth/refresh` | `{refreshToken?}` (or httpOnly cookie) | `{accessToken, refreshToken?}` |
-| GET | `/api/auth/me` | | `{id,name,email}` |
+| GET | `/api/users/me` | | `{id,name,email}` |
 | POST | `/api/auth/logout` | | 204 |
 | GET | `/api/models` | | `[{id,name,provider,description?}]` |
 | GET | `/api/chats` | | `[{id,title,updatedAt}]` |
@@ -78,6 +79,10 @@ All routes except `/auth/login`, `/auth/register`, `/auth/refresh` need `Authori
 `Message = {id, role:"user"|"assistant", content, createdAt, model?, privacy?:{mode, piiCount}}`
 `mode` / `privacyMode` is one of `STRICT`, `BALANCED`, `OFF`. Errors: JSON `{message}` with a proper status.
 
+The listed model choices are labels for the local demo response at this stage. Provider integrations,
+refresh tokens, and real AI completions are not implemented. The development backend uses PostgreSQL
+for account and conversation storage; Hibernate creates the new chat tables in development mode.
+
 ### Spring Boot notes
 
 Using the Vite proxy in dev needs no CORS config. For a separate production origin:
@@ -89,7 +94,7 @@ CorsConfigurationSource corsConfigurationSource() {
   c.setAllowedOrigins(List.of("https://app.promptshield.example.com"));
   c.setAllowedMethods(List.of("GET","POST","PATCH","DELETE","OPTIONS"));
   c.setAllowedHeaders(List.of("Authorization","Content-Type"));
-  c.setAllowCredentials(true);   // required if the refresh token is an httpOnly cookie
+  c.setAllowCredentials(true);   // required if authentication later uses httpOnly cookies
   var s = new UrlBasedCorsConfigurationSource();
   s.registerCorsConfiguration("/api/**", c);
   return s;

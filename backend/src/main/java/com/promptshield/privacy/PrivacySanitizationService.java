@@ -22,11 +22,12 @@ public class PrivacySanitizationService {
             new Rule("API_KEY", Pattern.compile("\\b(?:AKIA[0-9A-Z]{16}|(?:sk|pk|api|key|token)[-_][A-Za-z0-9_-]{16,})\\b"), false, 0),
             new Rule("CARD", Pattern.compile("\\b(?:\\d[ -]?){13,19}\\b"), false, 0),
             new Rule("SSN", Pattern.compile("\\b\\d{3}-\\d{2}-\\d{4}\\b"), false, 0),
+            new Rule("PIN", Pattern.compile("(?i)\\b((?:(?:my|atm|debit|credit)\\s+)*(?:pin|passcode|security code)\\b\\s*(?:(?:is|:|=)\\s*)?)(\\d{4,8})\\b"), false, 2),
             new Rule("EMAIL", Pattern.compile("\\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}\\b"), false, 0),
             new Rule("PHONE", Pattern.compile("(?<![\\w.])(?:\\+91[\\s-]?)?[6-9]\\d{4}[\\s-]?\\d{5}(?!\\w)"), false, 0),
             new Rule("PHONE", Pattern.compile("(?<![\\w.])(?:\\+?1[\\s.-]?)?(?:\\(\\d{3}\\)|\\d{3})[\\s.-]?\\d{3}[\\s.-]?\\d{4}(?!\\w)"), false, 0),
             new Rule("IP_ADDRESS", Pattern.compile("\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b"), true, 0),
-            new Rule("PERSON", Pattern.compile("\\b((?:[Mm]y name is|[Mm]y name's|I am|I'm)\\s+)([A-Z][a-z]+(?:\\s[A-Z][a-z]+){0,2})"), true, 2)
+            new Rule("PERSON", Pattern.compile("\\b((?i:my\\s+(?:full\\s+)?name\\s+is|my\\s+name's|i\\s+am\\s+called|i\\s+am|i'm)\\s+)([\\p{Lu}][\\p{L}'’\\-]*(?:\\s+[\\p{Lu}][\\p{L}'’\\-]*){0,2})"), true, 2)
     );
 
     public PrivacySanitizeResponse sanitize(String text, PrivacyMode mode) {

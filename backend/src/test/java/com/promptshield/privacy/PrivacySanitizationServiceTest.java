@@ -107,4 +107,21 @@ class PrivacySanitizationServiceTest {
         assertEquals(text, result.sanitizedText());
         assertEquals(0, result.piiCount());
     }
+
+    @Test
+    void strictModeMasksFullNameWithExpandedContextPhrase() {
+        var result = service.sanitize("My full name is Alex Morgan", PrivacyMode.STRICT);
+
+        assertEquals("My full name is [PERSON_1]", result.sanitizedText());
+        assertEquals(1, result.piiCount());
+    }
+
+    @Test
+    void balancedModeMasksLabeledPinButKeepsName() {
+        var result = service.sanitize("My name is Alex Morgan. My ATM PIN is 1234.", PrivacyMode.BALANCED);
+
+        assertEquals("My name is Alex Morgan. My ATM PIN is [PIN_1].", result.sanitizedText());
+        assertEquals(1, result.piiCount());
+        assertEquals("PIN", result.detections().get(0).type());
+    }
 }

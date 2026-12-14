@@ -119,6 +119,12 @@ const RULES = [
   { type: "API_KEY", re: /\b(?:AKIA[0-9A-Z]{16}|(?:sk|pk|api|key|token)[-_][A-Za-z0-9_-]{16,})\b/g, strict: false },
   { type: "CARD", re: /\b(?:\d[ -]?){13,19}\b/g, strict: false, validate: luhn },
   { type: "SSN", re: /\b\d{3}-\d{2}-\d{4}\b/g, strict: false },
+  {
+    type: "PIN",
+    re: /\b((?:(?:my|atm|debit|credit)\s+)*(?:pin|passcode|security code)\b\s*(?:(?:is|:|=)\s*)?)(\d{4,8})\b/gi,
+    strict: false,
+    group: 2,
+  },
   { type: "EMAIL", re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, strict: false },
   { type: "PHONE", re: /(?<![\w.])(?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\w)/g, strict: false },
   {
@@ -129,7 +135,7 @@ const RULES = [
   { type: "IP_ADDRESS", re: /\b(?:\d{1,3}\.){3}\d{1,3}\b/g, strict: true },
   {
     type: "PERSON",
-    re: /\b((?:[Mm]y name is|[Mm]y name's|I am|I'm)\s+)([A-Z][a-z]+(?:\s[A-Z][a-z]+){0,2})/g,
+    re: /\b((?:my\s+(?:full\s+)?name\s+is|my\s+name's|i\s+am\s+called|i\s+am|i'm)\s+)([\p{Lu}][\p{L}'’-]*(?:\s+[\p{Lu}][\p{L}'’-]*){0,2})/giu,
     strict: true,
     group: 2,
   },

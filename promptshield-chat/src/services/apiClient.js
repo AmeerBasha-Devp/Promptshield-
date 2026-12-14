@@ -16,30 +16,6 @@ export function setUnauthorizedHandler(fn) {
   onUnauthorized = fn || (() => {});
 }
 
-let refreshPromise = null;
-
-async function refreshAccessToken() {
-  // Share one in-flight refresh between concurrent requests.
-  if (!refreshPromise) {
-    refreshPromise = (async () => {
-      const refreshToken = tokenStore.getRefresh();
-      const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(refreshToken ? { refreshToken } : {}),
-      });
-      if (!res.ok) throw new ApiError("Session expired", res.status);
-      const data = await res.json();
-      tokenStore.set({ accessToken: data.accessToken, refreshToken: data.refreshToken });
-      return data.accessToken;
-    })().finally(() => {
-      refreshPromise = null;
-    });
-  }
-  return refreshPromise;
-}
-
 async function parseError(res) {
   let body = null;
   try {
@@ -80,14 +56,9 @@ export async function request(path, { method = "GET", body, auth = true, signal 
   }
 
   if (res.status === 401 && auth) {
-    try {
-      const newToken = await refreshAccessToken();
-      res = await doFetch(newToken);
-    } catch {
-      tokenStore.clear();
-      onUnauthorized();
-      throw new ApiError("Your session has expired. Please sign in again.", 401);
-    }
+    tokenStore.clear();
+    onUnauthorized();
+    throw new ApiError("Your session has expired. Please sign in again.", 401);
   }
 
   if (!res.ok) throw await parseError(res);

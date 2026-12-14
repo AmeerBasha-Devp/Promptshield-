@@ -1,6 +1,6 @@
 import { useChat } from "../../context/ChatContext";
 
-/** Shows and changes the AI model. Requests go to Spring Boot, which routes to the provider. */
+/** Shows the backend model choices. Current selections return local demo replies. */
 export default function ModelSelect() {
   const { models, selectedModelId, selectedModel, selectModel, isSending } = useChat();
 

@@ -11,6 +11,7 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -52,6 +53,15 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleDenied(HttpServletRequest req) {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(
                 ApiError.of(403, "Forbidden", "You do not have permission", req.getRequestURI()));
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<ApiError> handleStatus(ResponseStatusException ex, HttpServletRequest req) {
+        HttpStatus status = HttpStatus.resolve(ex.getStatusCode().value());
+        String error = status == null ? "Request Error" : status.getReasonPhrase();
+        String message = ex.getReason() == null ? error : ex.getReason();
+        return ResponseEntity.status(ex.getStatusCode()).body(
+                ApiError.of(ex.getStatusCode().value(), error, message, req.getRequestURI()));
     }
 
     @ExceptionHandler(Exception.class)

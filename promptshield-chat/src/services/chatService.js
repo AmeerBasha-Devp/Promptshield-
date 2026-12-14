@@ -17,9 +17,9 @@ import * as mock from "../mocks/mockBackend";
  * Message = { id, role: "user"|"assistant", content, createdAt, model?,
  *             privacy?: { mode, piiCount } }
  *
- * The browser never talks to an AI provider. Spring Boot receives the prompt,
- * re-runs sanitization server-side (authoritative), calls the provider and
- * returns the answer.
+ * The browser never talks to an AI provider. Spring Boot re-runs sanitization
+ * server-side and stores the sanitized transcript. Until provider integration
+ * is implemented, it returns an explicit local demo reply.
  */
 
 export const chatService = {

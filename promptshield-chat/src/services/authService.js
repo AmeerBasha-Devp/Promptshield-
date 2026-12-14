@@ -5,15 +5,14 @@ import * as mock from "../mocks/mockBackend";
 
 /*
  * Spring Boot endpoints expected:
- *   POST /api/auth/login     { email, password }        -> { accessToken, refreshToken?, user }
- *   POST /api/auth/register  { name, email, password }  -> { accessToken, refreshToken?, user }
- *   POST /api/auth/refresh   { refreshToken? }          -> { accessToken, refreshToken? }
- *   GET  /api/auth/me                                   -> user { id, name, email }
+ *   POST /api/auth/login     { email, password }        -> { accessToken, user }
+ *   POST /api/auth/register  { name, email, password }  -> { accessToken, user }
+ *   GET  /api/users/me                                  -> user { id, name, email }
  *   POST /api/auth/logout                               -> 204
  */
 
 function persist(session) {
-  tokenStore.set({ accessToken: session.accessToken, refreshToken: session.refreshToken });
+  tokenStore.set({ accessToken: session.accessToken });
   return session.user;
 }
 
@@ -33,7 +32,7 @@ export const authService = {
   },
 
   async me() {
-    return USE_MOCK ? mock.me() : api.get("/auth/me");
+    return USE_MOCK ? mock.me() : api.get("/users/me");
   },
 
   async logout() {

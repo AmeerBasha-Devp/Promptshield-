@@ -1,10 +1,7 @@
-// Token persistence. sessionStorage keeps the session across page reloads but
-// clears it when the tab closes. If your Spring Boot app issues the refresh
-// token as an httpOnly cookie (recommended), leave refreshToken unset here and
-// the client will rely on the cookie (see apiClient: credentials: "include").
+// Access token persistence. sessionStorage keeps a session across page reloads
+// and clears it when the tab closes. This backend currently has no refresh token.
 
 const ACCESS_KEY = "ps.accessToken";
-const REFRESH_KEY = "ps.refreshToken";
 
 function read(key) {
   try {
@@ -25,13 +22,10 @@ function write(key, value) {
 
 export const tokenStore = {
   getAccess: () => read(ACCESS_KEY),
-  getRefresh: () => read(REFRESH_KEY),
-  set({ accessToken, refreshToken }) {
+  set({ accessToken }) {
     write(ACCESS_KEY, accessToken || null);
-    if (refreshToken !== undefined) write(REFRESH_KEY, refreshToken || null);
   },
   clear() {
     write(ACCESS_KEY, null);
-    write(REFRESH_KEY, null);
   },
 };
