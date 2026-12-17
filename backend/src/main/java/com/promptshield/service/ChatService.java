@@ -32,30 +32,24 @@ public class ChatService {
     private static final String NEW_CHAT_TITLE = "New chat";
     private static final Pattern PLACEHOLDER = Pattern.compile(
             "\\[(?:API_KEY|CARD|SSN|PIN|EMAIL|PHONE|IP_ADDRESS|PERSON)_\\d+\\]");
-    private static final List<AiModelResponse> MODELS = List.of(
-            new AiModelResponse("gpt-4o", "GPT-4o", "OpenAI",
-                    "Demo reply only; live provider integration is not configured."),
-            new AiModelResponse("claude-sonnet", "Claude Sonnet", "Anthropic",
-                    "Demo reply only; live provider integration is not configured."),
-            new AiModelResponse("gemini-pro", "Gemini Pro", "Google",
-                    "Demo reply only; live provider integration is not configured.")
-    );
-
     private final ChatConversationRepository conversations;
     private final ChatMessageRepository messages;
     private final UserRepository users;
     private final PrivacySanitizationService sanitization;
+    private final AiProviderGateway aiProvider;
 
     public ChatService(ChatConversationRepository conversations, ChatMessageRepository messages,
-                       UserRepository users, PrivacySanitizationService sanitization) {
+                       UserRepository users, PrivacySanitizationService sanitization,
+                       AiProviderGateway aiProvider) {
         this.conversations = conversations;
         this.messages = messages;
         this.users = users;
         this.sanitization = sanitization;
+        this.aiProvider = aiProvider;
     }
 
     public List<AiModelResponse> listModels() {
-        return MODELS;
+        return aiProvider.models();
     }
 
     @Transactional(readOnly = true)
@@ -112,8 +106,8 @@ public class ChatService {
         ChatMessage userMessage = messages.save(new ChatMessage(
                 conversation, "user", safeContent, null, request.privacyMode(), piiCount));
 
-        // Provider integrations are a later module. Keep this response explicit and local.
-        String reply = demoReply(safeContent);
+        // Only the sanitized content is passed to the external provider.
+        String reply = aiProvider.generate(safeContent, request.model());
         ChatMessage assistantMessage = messages.save(new ChatMessage(
                 conversation, "assistant", reply, request.model(), null, null));
 
@@ -139,8 +133,8 @@ public class ChatService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Chat not found"));
     }
 
-    private static void requireModel(String model) {
-        if (model == null || MODELS.stream().noneMatch(available -> available.id().equals(model))) {
+    private void requireModel(String model) {
+        if (model == null || aiProvider.models().stream().noneMatch(available -> available.id().equals(model))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported model");
         }
     }
@@ -156,12 +150,6 @@ public class ChatService {
         String oneLine = text.replaceAll("\\s+", " ").trim();
         if (oneLine.isEmpty()) return NEW_CHAT_TITLE;
         return oneLine.substring(0, Math.min(oneLine.length(), 120));
-    }
-
-    private static String demoReply(String content) {
-        String excerpt = content.length() > 280 ? content.substring(0, 280) + "…" : content;
-        return "PromptShield received and stored this message locally. Live AI provider integration " +
-                "is not configured yet.\n\nSanitized prompt:\n\n> " + excerpt;
     }
 
     private ChatSummary toSummary(ChatConversation conversation) {

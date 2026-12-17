@@ -1,6 +1,6 @@
 import { useChat } from "../../context/ChatContext";
 
-/** Shows the backend model choices. Current selections return local demo replies. */
+/** Shows the provider models returned by the backend (or mock catalog in demo mode). */
 export default function ModelSelect() {
   const { models, selectedModelId, selectedModel, selectModel, isSending } = useChat();
 

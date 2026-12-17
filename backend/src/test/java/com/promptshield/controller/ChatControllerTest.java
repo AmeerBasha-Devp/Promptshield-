@@ -2,6 +2,9 @@ package com.promptshield.controller;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.promptshield.dto.AiModelResponse;
+import com.promptshield.service.AiProviderGateway;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,9 +13,14 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.context.annotation.Import;
 
 import java.util.Map;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -30,6 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
 @AutoConfigureMockMvc
+@Import(ChatControllerTest.FakeProviderConfiguration.class)
 class ChatControllerTest {
 
     @Autowired
@@ -37,6 +46,9 @@ class ChatControllerTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private FakeAiProviderGateway fakeAiProviderGateway;
 
     private String userToken;
 
@@ -52,9 +64,9 @@ class ChatControllerTest {
 
         mvc.perform(get("/api/models").header("Authorization", bearer(userToken)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value("gpt-4o"))
-                .andExpect(jsonPath("$[0].description").value(
-                        "Demo reply only; live provider integration is not configured."));
+                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$..id", org.hamcrest.Matchers.hasItem("gemini-3.8-flash")))
+                .andExpect(jsonPath("$..provider", org.hamcrest.Matchers.hasItem("Anthropic")));
     }
 
     @Test
@@ -83,10 +95,10 @@ class ChatControllerTest {
     }
 
     @Test
-    void sanitizesAndPersistsMessagesAndReturnsExplicitDemoReply() throws Exception {
+    void sanitizesAndPersistsMessagesAndReturnsProviderReply() throws Exception {
         UUID chatId = createChat(userToken);
         String sendRequest = """
-                {"content":"Contact alex@example.com or call 9876543210", "model":"gpt-4o", "privacyMode":"STRICT", "reviewed":true}
+                {"content":"My name is Alex Morgan. My ATM PIN is 7319. Email alex.morgan@example.test.", "model":"gemini-3.8-flash", "privacyMode":"STRICT", "reviewed":true}
                 """;
 
         mvc.perform(post("/api/chats/{id}/messages", chatId)
@@ -94,19 +106,28 @@ class ChatControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(sendRequest))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.userMessage.content").value("Contact [EMAIL_1] or call [PHONE_1]"))
+                .andExpect(jsonPath("$.userMessage.content").value(
+                        "My name is [PERSON_1]. My ATM PIN is [PIN_1]. Email [EMAIL_1]."))
                 .andExpect(jsonPath("$.userMessage.privacy.mode").value("STRICT"))
-                .andExpect(jsonPath("$.userMessage.privacy.piiCount").value(2))
-                .andExpect(jsonPath("$.assistantMessage.content").value(org.hamcrest.Matchers.containsString(
-                        "Live AI provider integration is not configured yet")));
+                .andExpect(jsonPath("$.userMessage.privacy.piiCount").value(3))
+                .andExpect(jsonPath("$.assistantMessage.content").value("Fake Gemini response"));
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "My name is [PERSON_1]. My ATM PIN is [PIN_1]. Email [EMAIL_1].",
+                fakeAiProviderGateway.lastPrompt.get());
 
         mvc.perform(get("/api/chats/{id}/messages", chatId)
                         .header("Authorization", bearer(userToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].content").value("Contact [EMAIL_1] or call [PHONE_1]"))
+                .andExpect(jsonPath("$[0].content").value(
+                        "My name is [PERSON_1]. My ATM PIN is [PIN_1]. Email [EMAIL_1]."))
                 .andExpect(jsonPath("$[0].content", org.hamcrest.Matchers.not(
-                        org.hamcrest.Matchers.containsString("alex@example.com"))));
+                        org.hamcrest.Matchers.containsString("Alex Morgan"))))
+                .andExpect(jsonPath("$[0].content", org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("7319"))))
+                .andExpect(jsonPath("$[0].content", org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("alex.morgan@example.test"))));
     }
 
     @Test
@@ -136,7 +157,7 @@ class ChatControllerTest {
                         .header("Authorization", bearer(userToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "content", " ", "model", "gpt-4o", "privacyMode", "STRICT"))))
+                                "content", " ", "model", "gemini-3.8-flash", "privacyMode", "STRICT"))))
                 .andExpect(status().isBadRequest());
     }
 
@@ -144,7 +165,7 @@ class ChatControllerTest {
         MvcResult result = mvc.perform(post("/api/chats")
                         .header("Authorization", bearer(token))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"model\":\"gpt-4o\"}"))
+                        .content("{\"model\":\"gemini-3.8-flash\"}"))
                 .andExpect(status().isCreated())
                 .andReturn();
         JsonNode body = objectMapper.readTree(result.getResponse().getContentAsString());
@@ -165,5 +186,35 @@ class ChatControllerTest {
 
     private static String bearer(String token) {
         return "Bearer " + token;
+    }
+
+    @TestConfiguration
+    static class FakeProviderConfiguration {
+        @Bean
+        @Primary
+        FakeAiProviderGateway fakeAiProviderGateway() {
+            return new FakeAiProviderGateway();
+        }
+    }
+
+    static class FakeAiProviderGateway implements AiProviderGateway {
+        private final AtomicReference<String> lastPrompt = new AtomicReference<>();
+
+        @Override
+        public List<AiModelResponse> models() {
+            return List.of(
+                    new AiModelResponse("gemini-3.8-flash", "Gemini", "Google", "Test provider"),
+                    new AiModelResponse("gpt-6.3-astra", "GPT", "OpenAI", "Test provider"),
+                    new AiModelResponse("claude-sonnet-5", "Claude", "Anthropic", "Test provider"),
+                    new AiModelResponse("muse-spark-1.3", "Muse Spark", "Meta", "Test provider"),
+                    new AiModelResponse("grok-4.6", "Grok", "xAI", "Test provider")
+            );
+        }
+
+        @Override
+        public String generate(String sanitizedPrompt, String model) {
+            lastPrompt.set(sanitizedPrompt);
+            return "Fake Gemini response";
+        }
     }
 }

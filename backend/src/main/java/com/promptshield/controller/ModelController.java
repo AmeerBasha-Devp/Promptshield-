@@ -20,7 +20,7 @@ public class ModelController {
 
     @GetMapping
     public List<AiModelResponse> listModels() {
-        // The catalog is currently local/demo-only; SecurityConfig still requires a valid session.
+        // SecurityConfig requires a valid session for model selection.
         return chatService.listModels();
     }
 }

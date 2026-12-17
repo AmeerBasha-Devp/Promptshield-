@@ -89,9 +89,11 @@ export async function listModels() {
   await sleep(150);
   currentUserId();
   return [
-    { id: "gpt-4o", name: "GPT-4o", provider: "OpenAI", description: "Fast, general purpose" },
-    { id: "claude-sonnet", name: "Claude Sonnet", provider: "Anthropic", description: "Balanced reasoning and writing" },
-    { id: "gemini-pro", name: "Gemini Pro", provider: "Google", description: "Long context" },
+    { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", provider: "Google", description: "Google Gemini" },
+    { id: "gpt-6.3-astra", name: "GPT", provider: "OpenAI", description: "OpenAI model" },
+    { id: "claude-sonnet-5", name: "Claude Sonnet 5", provider: "Anthropic", description: "Anthropic Claude" },
+    { id: "muse-spark-1.3", name: "Muse Spark", provider: "Meta", description: "Meta Model API" },
+    { id: "grok-4.6", name: "Grok 4.6", provider: "xAI", description: "xAI Grok" },
   ];
 }
 
