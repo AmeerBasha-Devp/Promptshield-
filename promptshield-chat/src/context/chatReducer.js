@@ -99,6 +99,8 @@ export function chatReducer(state, action) {
       return { ...state, privacyMode: action.mode };
     case "SET_REVIEW":
       return { ...state, reviewBeforeSend: action.value };
+    case "SET_PRIVACY_SETTINGS":
+      return { ...state, privacyMode: action.settings.mode, reviewBeforeSend: action.settings.reviewBeforeSend };
 
     default:
       return state;

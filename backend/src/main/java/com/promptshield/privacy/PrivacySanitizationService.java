@@ -13,6 +13,12 @@ import java.util.regex.Pattern;
 @Service
 public class PrivacySanitizationService {
 
+    private final PrivacyRiskAssessmentService riskAssessment;
+
+    public PrivacySanitizationService(PrivacyRiskAssessmentService riskAssessment) {
+        this.riskAssessment = riskAssessment;
+    }
+
     /*
      * This first version is deliberately pattern-based. It does not claim to find
      * every person name, address, or other contextual PII value. Add an NLP/NER
@@ -31,13 +37,20 @@ public class PrivacySanitizationService {
     );
 
     public PrivacySanitizeResponse sanitize(String text, PrivacyMode mode) {
+        return sanitizeWithMapping(text, mode).response();
+    }
+
+    public SanitizationResult sanitizeWithMapping(String text, PrivacyMode mode) {
         if (mode == PrivacyMode.OFF) {
-            return new PrivacySanitizeResponse(text, 0, List.of());
+            PrivacySanitizeResponse scan = sanitizeWithMapping(text, PrivacyMode.STRICT).response();
+            return new SanitizationResult(new PrivacySanitizeResponse(text, scan.piiCount(), scan.detections(),
+                    scan.riskAssessment()), Map.of());
         }
 
         String sanitized = text;
         List<PrivacySanitizeResponse.Detection> detections = new ArrayList<>();
         Map<String, String> placeholders = new HashMap<>();
+        Map<String, String> originalValues = new HashMap<>();
         Map<String, Integer> counters = new HashMap<>();
 
         for (Rule rule : RULES) {
@@ -64,6 +77,7 @@ public class PrivacySanitizationService {
                     int number = counters.merge(rule.type(), 1, Integer::sum);
                     placeholder = "[" + rule.type() + "_" + number + "]";
                     placeholders.put(key, placeholder);
+                    originalValues.put(key, value);
                 }
 
                 detections.add(new PrivacySanitizeResponse.Detection(rule.type(), placeholder));
@@ -76,8 +90,14 @@ public class PrivacySanitizationService {
             sanitized = result.toString();
         }
 
-        return new PrivacySanitizeResponse(sanitized, detections.size(), List.copyOf(detections));
+        Map<String, String> reversible = new HashMap<>();
+        placeholders.forEach((key, placeholder) -> reversible.put(placeholder, originalValues.get(key)));
+        List<PrivacySanitizeResponse.Detection> immutableDetections = List.copyOf(detections);
+        return new SanitizationResult(new PrivacySanitizeResponse(sanitized, detections.size(), immutableDetections,
+                riskAssessment.assess(immutableDetections)), Map.copyOf(reversible));
     }
+
+    public record SanitizationResult(PrivacySanitizeResponse response, Map<String, String> placeholderValues) {}
 
     private static boolean passesLuhn(String value) {
         String digits = value.replaceAll("\\D", "");

@@ -53,6 +53,11 @@ export default function ReviewModal({ review, modeLabel, modelName, onCancel, on
         <strong>{review.piiCount} sensitive {review.piiCount === 1 ? "item was" : "items were"} masked</strong> in{" "}
         {modeLabel} mode. Only this version goes to <strong>{modelName || "the selected model"}</strong>.
       </p>
+      {review.riskAssessment && (
+        <p className="modal__lead">
+          Risk assessment: <strong>{review.riskAssessment.level} ({review.riskAssessment.score}/100)</strong>. {review.riskAssessment.recommendation}
+        </p>
+      )}
 
       <div className="tag-row">
         {Object.entries(counts).map(([type, n]) => (
@@ -68,7 +73,7 @@ export default function ReviewModal({ review, modeLabel, modelName, onCancel, on
           <div className="review-box review-box--original" tabIndex={0} aria-label="Original prompt, read only">
             {review.original}
           </div>
-          <p className="review-grid__hint">Stays in your browser. It is not sent.</p>
+          <p className="review-grid__hint">Sent only to PromptShield's backend for masking; it is not sent to the AI provider.</p>
         </section>
 
         <section>

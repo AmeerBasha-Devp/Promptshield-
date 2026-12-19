@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.promptshield.dto.AiModelResponse;
 import com.promptshield.service.AiProviderGateway;
+import com.promptshield.repository.EncryptedPiiMappingRepository;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "DB_USERNAME=sa",
         "DB_PASSWORD=test-only-password",
         "JWT_SECRET=VGhpc0lzQVNlY3VyZVRlc3RTZWNyZXRLZXlGb3JQcm9tcHRTaGllbGQxMjM=",
+        "PII_ENCRYPTION_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
         "app.cors.allowed-origins=http://localhost:5173",
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
@@ -49,6 +51,9 @@ class ChatControllerTest {
 
     @Autowired
     private FakeAiProviderGateway fakeAiProviderGateway;
+
+    @Autowired
+    private EncryptedPiiMappingRepository piiMappings;
 
     private String userToken;
 
@@ -115,6 +120,11 @@ class ChatControllerTest {
         org.junit.jupiter.api.Assertions.assertEquals(
                 "My name is [PERSON_1]. My ATM PIN is [PIN_1]. Email [EMAIL_1].",
                 fakeAiProviderGateway.lastPrompt.get());
+        org.junit.jupiter.api.Assertions.assertEquals(1, piiMappings.count());
+        var encryptedMapping = piiMappings.findAll().get(0);
+        org.junit.jupiter.api.Assertions.assertFalse(encryptedMapping.getCiphertextBase64().contains("Alex Morgan"));
+        org.junit.jupiter.api.Assertions.assertFalse(encryptedMapping.getCiphertextBase64().contains("7319"));
+        org.junit.jupiter.api.Assertions.assertFalse(encryptedMapping.getCiphertextBase64().contains("alex.morgan@example.test"));
 
         mvc.perform(get("/api/chats/{id}/messages", chatId)
                         .header("Authorization", bearer(userToken)))

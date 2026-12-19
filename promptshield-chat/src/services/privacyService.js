@@ -13,11 +13,13 @@ import * as mock from "../mocks/mockBackend";
 
 export const privacyService = {
   async sanitize({ text, mode }, { signal } = {}) {
-    if (!text || !text.trim() || mode === "OFF") {
-      return { sanitizedText: text || "", piiCount: 0, detections: [] };
+    if (!text || !text.trim()) {
+      return { sanitizedText: text || "", piiCount: 0, detections: [], riskAssessment: { score: 0, level: "NONE", recommendation: "" } };
     }
     return USE_MOCK
       ? mock.sanitize({ text, mode })
       : api.post("/privacy/sanitize", { text, mode }, { signal });
   },
+  getSettings: () => (USE_MOCK ? mock.getPrivacySettings() : api.get("/privacy/settings")),
+  updateSettings: (settings) => (USE_MOCK ? mock.updatePrivacySettings(settings) : api.put("/privacy/settings", settings)),
 };

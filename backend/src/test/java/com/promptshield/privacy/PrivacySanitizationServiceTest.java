@@ -13,7 +13,7 @@ class PrivacySanitizationServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new PrivacySanitizationService();
+        service = new PrivacySanitizationService(new PrivacyRiskAssessmentService());
     }
 
     @Test
@@ -48,14 +48,15 @@ class PrivacySanitizationServiceTest {
     }
 
     @Test
-    void offModeReturnsTextUnchangedWithoutDetections() {
+    void offModeLeavesTextUnchangedButStillReportsRisk() {
         String text = "Email alex@example.com and call 9876543210.";
 
         var result = service.sanitize(text, PrivacyMode.OFF);
 
         assertEquals(text, result.sanitizedText());
-        assertEquals(0, result.piiCount());
-        assertTrue(result.detections().isEmpty());
+        assertEquals(2, result.piiCount());
+        assertEquals(PrivacyRiskAssessment.Level.MODERATE, result.riskAssessment().level());
+        assertTrue(result.detections().stream().anyMatch(d -> d.type().equals("EMAIL")));
     }
 
     @Test
@@ -123,5 +124,18 @@ class PrivacySanitizationServiceTest {
         assertEquals("My name is Alex Morgan. My ATM PIN is [PIN_1].", result.sanitizedText());
         assertEquals(1, result.piiCount());
         assertEquals("PIN", result.detections().get(0).type());
+    }
+
+    @Test
+    void detailedResultKeepsOriginalValuesOnlyInInternalPlaceholderMap() {
+        var result = service.sanitizeWithMapping(
+                "My name is Alex Morgan. My ATM PIN is 7319. Email alex@example.test.", PrivacyMode.STRICT);
+
+        assertEquals("Alex Morgan", result.placeholderValues().get("[PERSON_1]"));
+        assertEquals("7319", result.placeholderValues().get("[PIN_1]"));
+        assertEquals("alex@example.test", result.placeholderValues().get("[EMAIL_1]"));
+        assertFalse(result.response().sanitizedText().contains("Alex Morgan"));
+        assertFalse(result.response().sanitizedText().contains("7319"));
+        assertFalse(result.response().sanitizedText().contains("alex@example.test"));
     }
 }

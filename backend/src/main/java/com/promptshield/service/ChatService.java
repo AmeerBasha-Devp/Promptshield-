@@ -11,7 +11,6 @@ import com.promptshield.entity.ChatConversation;
 import com.promptshield.entity.ChatMessage;
 import com.promptshield.entity.User;
 import com.promptshield.privacy.PrivacyMode;
-import com.promptshield.privacy.PrivacySanitizeResponse;
 import com.promptshield.privacy.PrivacySanitizationService;
 import com.promptshield.repository.ChatConversationRepository;
 import com.promptshield.repository.ChatMessageRepository;
@@ -37,15 +36,17 @@ public class ChatService {
     private final UserRepository users;
     private final PrivacySanitizationService sanitization;
     private final AiProviderGateway aiProvider;
+    private final EncryptedPiiMappingService piiMappings;
 
     public ChatService(ChatConversationRepository conversations, ChatMessageRepository messages,
                        UserRepository users, PrivacySanitizationService sanitization,
-                       AiProviderGateway aiProvider) {
+                       AiProviderGateway aiProvider, EncryptedPiiMappingService piiMappings) {
         this.conversations = conversations;
         this.messages = messages;
         this.users = users;
         this.sanitization = sanitization;
         this.aiProvider = aiProvider;
+        this.piiMappings = piiMappings;
     }
 
     public List<AiModelResponse> listModels() {
@@ -81,7 +82,9 @@ public class ChatService {
 
     @Transactional
     public void deleteChat(String email, UUID chatId) {
-        conversations.delete(requireConversation(email, chatId));
+        ChatConversation conversation = requireConversation(email, chatId);
+        piiMappings.deleteForConversation(conversation.getId());
+        conversations.delete(conversation);
     }
 
     @Transactional(readOnly = true)
@@ -98,13 +101,26 @@ public class ChatService {
         ChatConversation conversation = requireConversation(email, chatId);
 
         // Treat client sanitization as a preview only. Always sanitize again on the server.
-        PrivacySanitizeResponse result = sanitization.sanitize(request.content(), request.privacyMode());
-        String safeContent = result.sanitizedText();
+        PrivacySanitizationService.SanitizationResult rawResult = sanitization
+                .sanitizeWithMapping(request.content(), request.privacyMode());
+        String rawSanitized = rawResult.response().sanitizedText();
+        String safeContent = rawSanitized;
+        if (request.reviewedContent() != null && !request.reviewedContent().isBlank()) {
+            safeContent = sanitization.sanitize(request.reviewedContent(), request.privacyMode()).sanitizedText();
+        }
+        boolean unchangedReview = safeContent.equals(rawSanitized);
         int piiCount = request.privacyMode() == PrivacyMode.OFF
-                ? 0 : Math.max(result.piiCount(), countPlaceholders(safeContent));
+                ? 0 : Math.max(rawResult.response().piiCount(), countPlaceholders(safeContent));
 
         ChatMessage userMessage = messages.save(new ChatMessage(
                 conversation, "user", safeContent, null, request.privacyMode(), piiCount));
+
+        // Edited reviews may reuse placeholder labels; persist the original map only when
+        // the reviewed text is still exactly the server's sanitized original.
+        if (unchangedReview && request.privacyMode() != PrivacyMode.OFF) {
+            piiMappings.store(conversation.getUser().getId(), conversation.getId(), userMessage.getId(),
+                    rawResult.placeholderValues());
+        }
 
         // Only the sanitized content is passed to the external provider.
         String reply = aiProvider.generate(safeContent, request.model());

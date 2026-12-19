@@ -1011,6 +1011,9 @@ code {
   color: var(--success);
   font-weight: 500;
 }
+.preview__risk-recommendation {
+  color: var(--text-muted);
+}
 .preview__label {
   display: block;
   margin-bottom: 4px;

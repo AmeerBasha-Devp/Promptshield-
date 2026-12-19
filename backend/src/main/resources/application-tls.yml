@@ -1,0 +1,8 @@
+server:
+  port: 8443
+  ssl:
+    enabled: true
+    key-store: ${TLS_KEYSTORE_PATH}
+    key-store-password: ${TLS_KEYSTORE_PASSWORD}
+    key-store-type: ${TLS_KEYSTORE_TYPE:PKCS12}
+    key-alias: ${TLS_KEY_ALIAS}

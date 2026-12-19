@@ -71,6 +71,7 @@ export async function request(path, { method = "GET", body, auth = true, signal 
 export const api = {
   get: (path, opts) => request(path, { ...opts, method: "GET" }),
   post: (path, body, opts) => request(path, { ...opts, method: "POST", body: body ?? {} }),
+  put: (path, body, opts) => request(path, { ...opts, method: "PUT", body: body ?? {} }),
   patch: (path, body, opts) => request(path, { ...opts, method: "PATCH", body }),
   delete: (path, opts) => request(path, { ...opts, method: "DELETE" }),
 };

@@ -25,6 +25,10 @@ app:
     expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
   cors:
     allowed-origins: ${CORS_ORIGINS:http://localhost:5173}
+  pii:
+    encryption-key: ${PII_ENCRYPTION_KEY:}
+    mapping-ttl: ${PII_MAPPING_TTL:PT30M}
+    cleanup-interval: ${PII_MAPPING_CLEANUP_INTERVAL:PT5M}
   gemini:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-3.8-flash}

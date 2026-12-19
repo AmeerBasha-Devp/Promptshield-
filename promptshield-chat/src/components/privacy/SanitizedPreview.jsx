@@ -9,9 +9,15 @@ export default function SanitizedPreview({ preview, protectionEnabled, modeLabel
 
   if (!protectionEnabled) {
     return (
-      <div className="preview preview--warn" role="status">
+      <div className="preview preview--warn" role="status" aria-live="polite">
         <AlertIcon size={16} />
-        <span>Privacy protection is off. Your prompt will be sent exactly as written.</span>
+        <span>
+          Privacy protection is off. Your prompt will be sent exactly as written.
+          {preview.status === "ready" && preview.piiCount > 0 && (
+            <> Risk assessment: <strong>{preview.riskAssessment?.level || "UNKNOWN"} ({preview.riskAssessment?.score ?? "?"}/100)</strong>. {preview.riskAssessment?.recommendation}</>
+          )}
+          {preview.status === "loading" && " Checking for sensitive data…"}
+        </span>
       </div>
     );
   }
@@ -55,6 +61,12 @@ export default function SanitizedPreview({ preview, protectionEnabled, modeLabel
           </span>
         ))}
 
+        {preview.status === "ready" && preview.riskAssessment && (
+          <span className="tag" aria-label={`Risk ${preview.riskAssessment.level}, score ${preview.riskAssessment.score} out of 100`}>
+            Risk: {preview.riskAssessment.level} · {preview.riskAssessment.score}/100
+          </span>
+        )}
+
         {preview.status === "ready" && preview.piiCount === 0 && (
           <span className="preview__ok">No sensitive data found</span>
         )}
@@ -71,6 +83,10 @@ export default function SanitizedPreview({ preview, protectionEnabled, modeLabel
           </button>
         )}
       </div>
+
+      {preview.status === "ready" && preview.riskAssessment?.recommendation && preview.piiCount > 0 && (
+        <small className="preview__risk-recommendation">{preview.riskAssessment.recommendation}</small>
+      )}
 
       {preview.piiCount > 0 && expanded && (
         <div className="preview__body">

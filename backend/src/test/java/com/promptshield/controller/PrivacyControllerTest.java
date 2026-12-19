@@ -91,6 +91,55 @@ class PrivacyControllerTest {
     }
 
     @Test
+    void privacySettingsRequireAuthentication() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/privacy/settings"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/privacy/settings")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"BALANCED\",\"reviewBeforeSend\":false}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void storesAndReloadsPrivacySettingsPerUser() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/privacy/settings")
+                        .header("Authorization", "Bearer " + bearerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("STRICT"))
+                .andExpect(jsonPath("$.reviewBeforeSend").value(true));
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/privacy/settings")
+                        .header("Authorization", "Bearer " + bearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"BALANCED\",\"reviewBeforeSend\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("BALANCED"))
+                .andExpect(jsonPath("$.reviewBeforeSend").value(false))
+                .andExpect(jsonPath("$.updatedAt").isNotEmpty());
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/privacy/settings")
+                        .header("Authorization", "Bearer " + bearerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("BALANCED"))
+                .andExpect(jsonPath("$.reviewBeforeSend").value(false));
+    }
+
+    @Test
+    void rejectsInvalidPrivacySettings() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/privacy/settings")
+                        .header("Authorization", "Bearer " + bearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"UNKNOWN\",\"reviewBeforeSend\":true}"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/privacy/settings")
+                        .header("Authorization", "Bearer " + bearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"STRICT\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void rejectsBlankText() throws Exception {
         performAuthenticated("{\"text\":\"   \",\"mode\":\"STRICT\"}")
                 .andExpect(status().isBadRequest())

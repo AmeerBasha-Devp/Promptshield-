@@ -1,0 +1,13 @@
+server:
+  # Set by the trusted TLS-terminating reverse proxy. Do not expose the app port publicly.
+  address: 127.0.0.1
+  forward-headers-strategy: framework
+  error:
+    include-message: never
+    include-stacktrace: never
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: validate
+

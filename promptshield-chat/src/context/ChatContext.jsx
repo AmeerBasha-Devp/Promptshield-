@@ -41,10 +41,13 @@ export function ChatProvider({ children }) {
     (async () => {
       dispatch({ type: "LOADING_CHATS", value: true });
       try {
-        const [models, chats] = await Promise.all([chatService.listModels(), chatService.listChats()]);
+        const [models, chats, privacySettings] = await Promise.all([
+          chatService.listModels(), chatService.listChats(), privacyService.getSettings(),
+        ]);
         if (cancelled) return;
         dispatch({ type: "SET_MODELS", models });
         dispatch({ type: "SET_CHATS", chats });
+        dispatch({ type: "SET_PRIVACY_SETTINGS", settings: privacySettings });
       } catch (err) {
         if (!cancelled) fail(err);
       } finally {
@@ -110,11 +113,11 @@ export function ChatProvider({ children }) {
   );
 
   /**
-   * Sends already-sanitized text. Callers go through requestSanitized() first
-   * so the transcript only ever shows what was actually sent.
+   * Shows the masked preview while sending the original only to the backend's
+   * authenticated sanitizer. The backend rechecks it before provider access.
    */
   const deliver = useCallback(
-    async ({ text, piiCount, reviewed, retryOf }) => {
+    async ({ text, originalContent = text, piiCount, reviewed, retryOf }) => {
       const s = stateRef.current;
       if (s.sendingChatId) return;
       const model = s.selectedModelId;
@@ -155,7 +158,7 @@ export function ChatProvider({ children }) {
       try {
         const res = await chatService.sendMessage(
           chatId,
-          { content: text, model, privacyMode: mode, reviewed },
+          { content: originalContent, reviewedContent: text, model, privacyMode: mode, reviewed },
           { signal: controller.signal }
         );
         dispatch({
@@ -195,6 +198,25 @@ export function ChatProvider({ children }) {
     return privacyService.sanitize({ text, mode });
   }, []);
 
+  const savePrivacySettings = useCallback(async (mode, reviewBeforeSend) => {
+    try {
+      const settings = await privacyService.updateSettings({ mode, reviewBeforeSend });
+      dispatch({ type: "SET_PRIVACY_SETTINGS", settings });
+    } catch (err) {
+      fail(err);
+    }
+  }, [fail]);
+
+  const setPrivacyMode = useCallback((mode) => {
+    const current = stateRef.current;
+    void savePrivacySettings(mode, current.reviewBeforeSend);
+  }, [savePrivacySettings]);
+
+  const setReviewBeforeSend = useCallback((value) => {
+    const current = stateRef.current;
+    void savePrivacySettings(current.privacyMode, value);
+  }, [savePrivacySettings]);
+
   const retryMessage = useCallback(
     async (messageId) => {
       const s = stateRef.current;
@@ -203,6 +225,7 @@ export function ChatProvider({ children }) {
       // The stored text is already sanitized; send it again as-is.
       await deliver({
         text: msg.content,
+        originalContent: msg.content,
         piiCount: msg.privacy?.piiCount || 0,
         reviewed: Boolean(msg._reviewed),
         retryOf: messageId,
@@ -232,10 +255,10 @@ export function ChatProvider({ children }) {
       stopGenerating,
       dismissError,
       selectModel: (id) => dispatch({ type: "SELECT_MODEL", id }),
-      setPrivacyMode: (mode) => dispatch({ type: "SET_PRIVACY_MODE", mode }),
-      setReviewBeforeSend: (value) => dispatch({ type: "SET_REVIEW", value }),
+      setPrivacyMode,
+      setReviewBeforeSend,
     }),
-    [state, newChat, selectChat, renameChat, deleteChat, deliver, requestSanitized, retryMessage, stopGenerating, dismissError]
+    [state, newChat, selectChat, renameChat, deleteChat, deliver, requestSanitized, retryMessage, stopGenerating, dismissError, setPrivacyMode, setReviewBeforeSend]
   );
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;

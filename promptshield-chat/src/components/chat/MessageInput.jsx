@@ -56,7 +56,7 @@ export default function MessageInput({ preset }) {
 
     if (!protectionEnabled) {
       setText("");
-      deliver({ text: trimmed, piiCount: 0, reviewed: false });
+      deliver({ text: trimmed, originalContent: trimmed, piiCount: 0, reviewed: false });
       return;
     }
 
@@ -70,11 +70,12 @@ export default function MessageInput({ preset }) {
           sanitized: res.sanitizedText,
           piiCount: res.piiCount,
           detections: res.detections || [],
+          riskAssessment: res.riskAssessment || null,
         });
         return;
       }
       setText("");
-      deliver({ text: res.sanitizedText, piiCount: res.piiCount, reviewed: false });
+      deliver({ text: res.sanitizedText, originalContent: trimmed, piiCount: res.piiCount, reviewed: false });
     } catch (err) {
       // Fail closed: if privacy checks are unavailable, do not send.
       setCheckError(`Not sent: privacy check failed (${err.message || "unknown error"}). Try again.`);
@@ -93,7 +94,7 @@ export default function MessageInput({ preset }) {
     }
     setReview(null);
     setText("");
-    deliver({ text: outgoing, piiCount: count, reviewed: true });
+    deliver({ text: outgoing, originalContent: review.original, piiCount: count, reviewed: true });
   }
 
   function onKeyDown(e) {

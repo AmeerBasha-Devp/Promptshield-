@@ -31,6 +31,7 @@ function loadDb() {
     users: [
       { id: "u1", name: "Demo User", email: "demo@promptshield.dev", password: "Demo@1234" },
     ],
+      privacySettings: {},
     chats: {},
     messages: {},
   };
@@ -159,7 +160,8 @@ export function detectPii(text, mode) {
   };
 
   for (const rule of RULES) {
-    if (mode === "BALANCED" && rule.strict) continue;
+    const scanMode = mode === "OFF" ? "STRICT" : mode;
+    if (scanMode === "BALANCED" && rule.strict) continue;
     out = out.replace(rule.re, (...args) => {
       const match = args[0];
       if (rule.group) {
@@ -176,13 +178,48 @@ export function detectPii(text, mode) {
     });
   }
 
-  return { sanitizedText: out, piiCount: detections.length, detections };
+  const weights = { API_KEY: 45, CARD: 40, SSN: 40, PIN: 35, EMAIL: 20, PHONE: 15, IP_ADDRESS: 10, PERSON: 10 };
+  const score = Math.min(100, detections.reduce((sum, item) => sum + (weights[item.type] || 5), 0));
+  const level = score === 0 ? "NONE" : score < 25 ? "LOW" : score < 50 ? "MODERATE" : score < 75 ? "HIGH" : "CRITICAL";
+  const recommendation = {
+    NONE: "No supported sensitive values were detected.",
+    LOW: "Review the detected value and keep privacy protection enabled.",
+    MODERATE: "Review the prompt and confirm sensitive values are masked before sending.",
+    HIGH: "High risk: use Strict mode and review the sanitized prompt before sending.",
+    CRITICAL: "Critical risk: remove unnecessary sensitive data and use Strict mode before sending.",
+  }[level];
+  return { sanitizedText: mode === "OFF" ? text : out, piiCount: detections.length, detections,
+    riskAssessment: { score, level, recommendation } };
 }
 
 export async function sanitize({ text, mode }) {
   await sleep(120);
   currentUserId();
   return detectPii(text, mode);
+}
+
+export async function getPrivacySettings() {
+  await sleep(80);
+  const userId = currentUserId();
+  const db = loadDb();
+  db.privacySettings ||= {};
+  const settings = db.privacySettings[userId] || { mode: "STRICT", reviewBeforeSend: true };
+  db.privacySettings[userId] = settings;
+  saveDb(db);
+  return settings;
+}
+
+export async function updatePrivacySettings(settings) {
+  await sleep(80);
+  const userId = currentUserId();
+  if (!["STRICT", "BALANCED", "OFF"].includes(settings.mode) || typeof settings.reviewBeforeSend !== "boolean") {
+    throw new ApiError("Invalid privacy settings.", 400);
+  }
+  const db = loadDb();
+  db.privacySettings ||= {};
+  db.privacySettings[userId] = { mode: settings.mode, reviewBeforeSend: settings.reviewBeforeSend };
+  saveDb(db);
+  return db.privacySettings[userId];
 }
 
 /* ---------------------------- Chats ---------------------------- */

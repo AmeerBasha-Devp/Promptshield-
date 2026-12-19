@@ -10,6 +10,9 @@ public record SendChatMessageRequest(
         @Size(max = 8000, message = "Content must be 8000 characters or fewer")
         String content,
 
+        @Size(max = 8000, message = "Reviewed content must be 8000 characters or fewer")
+        String reviewedContent,
+
         @NotBlank(message = "Model is required")
         @Size(max = 80, message = "Model must be 80 characters or fewer")
         String model,

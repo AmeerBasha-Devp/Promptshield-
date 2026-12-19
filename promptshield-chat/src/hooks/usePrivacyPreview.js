@@ -12,7 +12,7 @@ export function usePrivacyPreview(text, mode) {
   const [preview, setPreview] = useState(IDLE);
 
   useEffect(() => {
-    if (mode === "OFF" || !text.trim()) {
+    if (!text.trim()) {
       setPreview(IDLE);
       return undefined;
     }
@@ -26,6 +26,7 @@ export function usePrivacyPreview(text, mode) {
           sanitizedText: res.sanitizedText,
           piiCount: res.piiCount,
           detections: res.detections || [],
+          riskAssessment: res.riskAssessment || null,
           error: null,
         });
       } catch (err) {
