@@ -3,9 +3,9 @@ import ModelSelect from "../chat/ModelSelect";
 import { MenuIcon } from "../common/Icons";
 import PrivacyMenu from "../privacy/PrivacyMenu";
 
-export default function Header({ onOpenSidebar }) {
+export default function Header({ onOpenSidebar, titleOverride, showChatControls = true }) {
   const { chats, activeChatId } = useChat();
-  const title = chats.find((c) => c.id === activeChatId)?.title || "New chat";
+  const title = titleOverride || chats.find((c) => c.id === activeChatId)?.title || "New chat";
 
   return (
     <header className="topbar">
@@ -15,10 +15,10 @@ export default function Header({ onOpenSidebar }) {
       <h1 className="topbar__title" title={title}>
         {title}
       </h1>
-      <div className="topbar__controls">
+      {showChatControls && <div className="topbar__controls">
         <ModelSelect />
         <PrivacyMenu />
-      </div>
+      </div>}
     </header>
   );
 }

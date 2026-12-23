@@ -7,13 +7,15 @@ server:
 spring:
   application:
     name: promptshield-backend
+  flyway:
+    enabled: false                  # production profile enables versioned migrations
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/promptshield}
     username: ${DB_USERNAME:promptshield}
     password: ${DB_PASSWORD}      # required; supplied through the environment
   jpa:
     hibernate:
-      ddl-auto: update                # dev only. Use Flyway + "validate" in production
+      ddl-auto: update                # dev only. Production enables Flyway + "validate"
     open-in-view: false
     properties:
       hibernate:
@@ -29,6 +31,9 @@ app:
     encryption-key: ${PII_ENCRYPTION_KEY:}
     mapping-ttl: ${PII_MAPPING_TTL:PT30M}
     cleanup-interval: ${PII_MAPPING_CLEANUP_INTERVAL:PT5M}
+  monitoring:
+    retention-days: ${MONITORING_RETENTION_DAYS:90}
+    retention-cron: ${MONITORING_RETENTION_CRON:0 15 3 * * *}
   gemini:
     api-key: ${GEMINI_API_KEY:}
     model: ${GEMINI_MODEL:gemini-3.8-flash}

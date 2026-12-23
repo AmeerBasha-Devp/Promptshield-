@@ -7,9 +7,11 @@ import java.util.Map;
 
 @Service
 public class PrivacyRiskAssessmentService {
-    private static final Map<String, Integer> WEIGHTS = Map.of(
-            "API_KEY", 45, "CARD", 40, "SSN", 40, "PIN", 35,
-            "EMAIL", 20, "PHONE", 15, "IP_ADDRESS", 10, "PERSON", 10);
+    private static final Map<String, Integer> WEIGHTS = Map.ofEntries(
+            Map.entry("API_KEY", 45), Map.entry("CARD", 40), Map.entry("SSN", 40), Map.entry("PIN", 35),
+            Map.entry("BANK_ACCOUNT", 40), Map.entry("PASSPORT", 35), Map.entry("DATE_OF_BIRTH", 25),
+            Map.entry("ADDRESS", 25), Map.entry("LOCATION", 15), Map.entry("EMAIL", 20),
+            Map.entry("PHONE", 15), Map.entry("IP_ADDRESS", 10), Map.entry("PERSON", 10));
 
     public PrivacyRiskAssessment assess(List<PrivacySanitizeResponse.Detection> detections) {
         int score = Math.min(100, detections.stream()

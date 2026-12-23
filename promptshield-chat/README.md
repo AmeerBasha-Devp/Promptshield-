@@ -1,123 +1,79 @@
-# PromptShield Chat (Module 2)
+# PromptShield integrated chat frontend
 
-React chat interface for PromptShield. In backend mode, the browser only talks to Spring Boot.
-No AI provider key, SDK or URL exists in this codebase. The backend currently stores sanitized
-messages and returns a clearly labeled local demo reply; live AI provider calls are not configured.
+This is the canonical React/Vite application for PromptShield. It includes account registration and login, chat history, provider/model selection, privacy settings, sanitized prompt preview, optional review before sending, and a privacy dashboard. The overall architecture and local setup are documented in the repository [README](../README.md); module status and recorded checks are in [docs/PROGRESS.md](../docs/PROGRESS.md).
 
-## Run
+Latest recorded verification (2026-12-23): this app and the `frontend/` compatibility entrypoint both completed their production builds successfully. The full backend suite also passed 50 tests, including dashboard, authenticated privacy API, and fake-provider chat integration coverage. See the progress tracker for remaining work.
 
-```bash
-npm install
-cp .env.example .env.local
-npm run dev            # http://localhost:5173
+The dashboard is available at `/dashboard` from the sidebar. It loads authenticated, per-user totals and recent request activity from `GET /api/dashboard`. Monitoring records request status, model, privacy mode, detected entity count, timestamps, and generic failure details; it does not store prompt/response content or raw provider error text.
+
+## Run locally
+
+Start PostgreSQL and the Spring Boot backend first. Follow the repository README to configure the required backend environment variables.
+
+```powershell
+npm ci
+npm run dev
 ```
 
-- `VITE_USE_MOCK=false` (default in `.env.example`): use Spring Boot and PostgreSQL.
-- `VITE_USE_MOCK=true`: use the in-browser mock backend, no server needed.
-  Sign in with `demo@promptshield.dev` / `Demo@1234`. Replies are canned.
-- `VITE_USE_MOCK=false`: real Spring Boot. Vite proxies `/api` to `VITE_PROXY_TARGET` (default `http://localhost:8080`).
+Vite serves the app at `http://localhost:5173` and proxies `/api` to `http://localhost:8080` by default.
 
-## Folder structure
+Copy `.env.example` to `.env.local` to change frontend settings:
 
-```
+- `VITE_USE_MOCK=false` uses the Spring Boot API (default).
+- `VITE_USE_MOCK=true` uses the in-browser demo backend with canned replies and no server.
+- `VITE_PROXY_TARGET` changes the development API proxy target.
+- `VITE_API_BASE_URL` changes the API base path or production API URL.
+
+The mock backend is for UI development; it does not call AI providers or persist data in PostgreSQL.
+
+## Privacy and chat flow
+
+1. While typing, `usePrivacyPreview` debounces calls to authenticated `POST /api/privacy/sanitize` and displays sanitized text, detected types, count, and risk information.
+2. When the user sends, the frontend submits the original text to the authenticated PromptShield backend for server-side sanitization. If review is enabled and PII is found, the user can edit the sanitized text before sending.
+3. The backend sanitizes again, stores sanitized content, and sends only sanitized content to the selected provider. The frontend preview is a user aid, not the enforcement boundary.
+4. If preview sanitization fails, the UI does not continue with sending. The backend is still authoritative and rechecks every submitted prompt.
+
+Privacy modes are `STRICT`, `BALANCED`, and `OFF`. The Java pattern detector now covers common street addresses, contextual locations, labeled dates of birth/passports/bank-account numbers, and uncued common name candidates in STRICT mode. The preview lists each detected category and uses readable labels such as Address, Location, and Date of birth. Detection remains heuristic: it can miss uncommon names and international address formats. Original values are not shown in the public sanitization response. Encrypted temporary mappings are managed by the backend, not this frontend.
+
+## Frontend structure
+
+```text
 src/
-  main.jsx, App.jsx, config.js
-  services/            API service layer
-    apiClient.js         fetch wrapper: JWT header, clears expired sessions, ApiError
-    tokenStore.js        token persistence (sessionStorage)
-    authService.js       login / register / me / logout
-    chatService.js       models, chats, messages, send
-    privacyService.js    sanitize (backend privacy engine)
-  mocks/mockBackend.js  demo backend mirroring the contract (toggle with VITE_USE_MOCK)
-  context/             state management (Context + useReducer)
-    AuthContext.jsx      user + session status
-    ThemeContext.jsx     light/dark
-    chatReducer.js       chat state shape and transitions
-    ChatContext.jsx      actions: send, retry, stop, select, rename, delete, privacy prefs
-  hooks/               usePrivacyPreview (debounced, abortable), useCopy
-  components/
-    common/              Icons, Modal (focus trap), CopyButton, Spinner
-    layout/              Sidebar, ChatListItem, Header, Brand
-    chat/                ChatWindow, MessageList, MessageBubble, MessageContent,
-                         MessageInput, TypingIndicator, EmptyState, ModelSelect
-    privacy/             PrivacyMenu, SanitizedPreview, ReviewModal
-    auth/                AuthForm, RouteGuards
-  pages/                 LoginPage, RegisterPage, ChatPage
-  styles/index.css       design tokens, light/dark themes, responsive rules
+  App.jsx, main.jsx, config.js
+  services/       API client plus auth, chat, and privacy calls
+  context/        auth, theme, and chat state
+  hooks/          privacy preview and copy behavior
+  components/     auth, chat, privacy, common, and layout UI
+  pages/          login, registration, and chat pages
+  mocks/          browser-only demo backend
+  styles/         themes and responsive application styles
 ```
 
-## How the privacy flow works
+## Backend API contract
 
-1. While typing, `usePrivacyPreview` calls `POST /api/privacy/sanitize` (debounced) and shows
-   the PII count, the types found, and the sanitized text.
-2. On send, the prompt is sanitized again (never trusting a stale preview).
-3. If "Review before sending" is on and PII was found, `ReviewModal` shows original vs sanitized.
-   The sanitized text is editable; edits are re-sanitized before sending.
-4. Only the sanitized text is sent to `POST /api/chats/{id}/messages`. The transcript shows what was sent.
-5. Fail closed: if the sanitize call fails, nothing is sent.
-6. Spring Boot must sanitize again server-side. The client check is for UX, not enforcement.
+All routes below require `Authorization: Bearer <jwt>` except registration and login.
 
-## Spring Boot contract
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/auth/register`, `/api/auth/login` | Register or authenticate |
+| POST | `/api/auth/logout` | Revoke the session token |
+| GET | `/api/users/me` | Load the signed-in profile |
+| GET | `/api/models` | Load backend-configured models |
+| GET / POST | `/api/chats` | Load or create chats |
+| PATCH / DELETE | `/api/chats/{id}` | Rename or delete chats |
+| GET / POST | `/api/chats/{id}/messages` | Load messages or send a prompt |
+| POST | `/api/privacy/sanitize` | Sanitize preview and risk assessment |
+| GET / PUT | `/api/privacy/settings` | Load or save privacy settings |
+| GET | `/api/dashboard` | Load the signed-in user's privacy and request activity metrics |
 
-All routes except `/api/auth/login` and `/api/auth/register` need `Authorization: Bearer <jwt>`.
+The send request contains `content`, `reviewedContent` when available, `model`, `privacyMode`, and `reviewed`. Responses contain the persisted `userMessage`, `assistantMessage`, and chat summary. See backend DTOs and the root README for implementation details.
 
-| Method | Path | Body | Response |
-|---|---|---|---|
-| POST | `/api/auth/login` | `{email, password}` | `{accessToken, refreshToken?, user:{id,name,email}}` |
-| POST | `/api/auth/register` | `{name, email, password}` | same as login |
-| GET | `/api/users/me` | | `{id,name,email}` |
-| POST | `/api/auth/logout` | | 204 |
-| GET | `/api/models` | | `[{id,name,provider,description?}]` |
-| GET | `/api/chats` | | `[{id,title,updatedAt}]` |
-| POST | `/api/chats` | `{title?, model}` | `{id,title,updatedAt}` |
-| PATCH | `/api/chats/{id}` | `{title}` | `{id,title,updatedAt}` |
-| DELETE | `/api/chats/{id}` | | 204 |
-| GET | `/api/chats/{id}/messages` | | `[Message]` |
-| POST | `/api/chats/{id}/messages` | `{content, model, privacyMode, reviewed}` | `{userMessage, assistantMessage, chat?}` |
-| POST | `/api/privacy/sanitize` | `{text, mode}` | `{sanitizedText, piiCount, detections:[{type,placeholder}]}` |
+## Security and current limitations
 
-`Message = {id, role:"user"|"assistant", content, createdAt, model?, privacy?:{mode, piiCount}}`
-`mode` / `privacyMode` is one of `STRICT`, `BALANCED`, `OFF`. Errors: JSON `{message}` with a proper status.
+- Provider API keys and provider calls belong to the backend; this frontend has no provider credentials.
+- The access token is held in `sessionStorage` by the current client implementation.
+- Chat text is rendered as React text rather than injected HTML.
+- Provider integrations are implemented in the backend, but live availability depends on valid provider credentials and account quota. See the progress tracker for recorded live-check status.
+- Placeholder restoration is not implemented. The dashboard event table has a Flyway migration, and metadata is purged after a configurable 90-day default retention period. The migration has been exercised against a disposable PostgreSQL 18.7 database; the full backend suite still needs a fresh rerun after the retention changes.
 
-The listed model choices are labels for the local demo response at this stage. Provider integrations,
-refresh tokens, and real AI completions are not implemented. The development backend uses PostgreSQL
-for account and conversation storage; Hibernate creates the new chat tables in development mode.
-
-### Spring Boot notes
-
-Using the Vite proxy in dev needs no CORS config. For a separate production origin:
-
-```java
-@Bean
-CorsConfigurationSource corsConfigurationSource() {
-  var c = new CorsConfiguration();
-  c.setAllowedOrigins(List.of("https://app.promptshield.example.com"));
-  c.setAllowedMethods(List.of("GET","POST","PATCH","DELETE","OPTIONS"));
-  c.setAllowedHeaders(List.of("Authorization","Content-Type"));
-  c.setAllowCredentials(true);   // required if authentication later uses httpOnly cookies
-  var s = new UrlBasedCorsConfigurationSource();
-  s.registerCorsConfiguration("/api/**", c);
-  return s;
-}
-```
-
-Controller shape for the send endpoint (provider call stays server-side):
-
-```java
-@PostMapping("/api/chats/{id}/messages")
-SendResult send(@PathVariable UUID id, @Valid @RequestBody SendRequest req, Principal user) {
-  var clean = privacyService.sanitize(req.content(), req.privacyMode());   // authoritative
-  var userMsg = chatService.saveUserMessage(id, user, clean);
-  var reply = aiGateway.complete(req.model(), chatService.history(id), clean.text()); // provider call
-  var aiMsg = chatService.saveAssistantMessage(id, reply, req.model());
-  return new SendResult(userMsg, aiMsg, chatService.touch(id));
-}
-```
-
-## Notes
-
-- Tokens live in `sessionStorage`. For stronger protection, have Spring Boot set the refresh
-  token as an httpOnly, Secure, SameSite cookie; the client already sends `credentials: "include"`.
-- Message text is rendered as React text (never `dangerouslySetInnerHTML`), so model output cannot inject markup.
-- Accessibility: labelled controls, `role="log"` transcript, focus-trapped modal, visible focus rings,
-  skip link, reduced-motion support.
+Build the frontend with `npm run build`. The compatibility `frontend/` directory starts this same application through its Vite configuration.

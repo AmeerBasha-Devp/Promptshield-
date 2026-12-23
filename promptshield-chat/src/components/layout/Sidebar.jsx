@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useChat } from "../../context/ChatContext";
 import { useTheme } from "../../context/ThemeContext";
@@ -11,6 +12,7 @@ import ChatListItem from "./ChatListItem";
 export default function Sidebar({ open, onClose }) {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const navigate = useNavigate();
   const { chats, activeChatId, loadingChats, newChat, selectChat, renameChat, deleteChat } = useChat();
 
   const groups = useMemo(() => groupChatsByDate(chats), [chats]);
@@ -37,10 +39,15 @@ export default function Sidebar({ open, onClose }) {
           </button>
         </div>
 
-        <button type="button" className="btn btn--primary btn--block" onClick={pick(newChat)}>
+        <button type="button" className="btn btn--primary btn--block" onClick={pick(() => { newChat(); navigate("/"); })}>
           <PlusIcon size={16} />
           New chat
         </button>
+        <NavLink to="/dashboard" className={({ isActive }) =>
+          `sidebar__dashboard-link${isActive ? " is-active" : ""}`
+        } onClick={onClose}>
+          Privacy dashboard
+        </NavLink>
 
         <nav className="sidebar__history" aria-label="Conversation history">
           {loadingChats && (

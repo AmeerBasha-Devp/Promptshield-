@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.promptshield.dto.AiModelResponse;
 import com.promptshield.service.AiProviderGateway;
 import com.promptshield.repository.EncryptedPiiMappingRepository;
+import com.promptshield.repository.UserRepository;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,16 +13,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.util.Map;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -37,6 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "JWT_SECRET=VGhpc0lzQVNlY3VyZVRlc3RTZWNyZXRLZXlGb3JQcm9tcHRTaGllbGQxMjM=",
         "PII_ENCRYPTION_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
         "app.cors.allowed-origins=http://localhost:5173",
+        "spring.flyway.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
 @AutoConfigureMockMvc
@@ -55,6 +60,12 @@ class ChatControllerTest {
     @Autowired
     private EncryptedPiiMappingRepository piiMappings;
 
+    @Autowired
+    private UserRepository users;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
     private String userToken;
 
     @BeforeEach
@@ -72,6 +83,31 @@ class ChatControllerTest {
                 .andExpect(jsonPath("$.length()").value(5))
                 .andExpect(jsonPath("$..id", org.hamcrest.Matchers.hasItem("gemini-3.8-flash")))
                 .andExpect(jsonPath("$..provider", org.hamcrest.Matchers.hasItem("Anthropic")));
+    }
+
+    @Test
+    void dashboardRequiresAuthentication() throws Exception {
+        mvc.perform(get("/api/dashboard")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void ignoresRequestedAdminRoleAndPersistsBCryptHash() throws Exception {
+        String email = "role-test-" + UUID.randomUUID() + "@example.test";
+        String password = "RoleCheckSecret123";
+        String request = """
+                {"name":"Role Test","email":"%s","password":"%s","role":"ADMIN"}
+                """.formatted(email, password);
+
+        mvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(request))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.user.role").value("USER"));
+
+        var saved = users.findByEmail(email).orElseThrow();
+        org.junit.jupiter.api.Assertions.assertNotEquals(password, saved.getPasswordHash());
+        org.junit.jupiter.api.Assertions.assertTrue(saved.getPasswordHash().matches("^\\$2[aby]\\$\\d{2}\\$.*"));
+        org.junit.jupiter.api.Assertions.assertTrue(passwordEncoder.matches(password, saved.getPasswordHash()));
     }
 
     @Test
@@ -103,7 +139,7 @@ class ChatControllerTest {
     void sanitizesAndPersistsMessagesAndReturnsProviderReply() throws Exception {
         UUID chatId = createChat(userToken);
         String sendRequest = """
-                {"content":"My name is Alex Morgan. My ATM PIN is 7319. Email alex.morgan@example.test.", "model":"gemini-3.8-flash", "privacyMode":"STRICT", "reviewed":true}
+                {"content":"My name is Alex Morgan. My ATM PIN is 7319. Email alex.morgan@example.test. Home: 221B Baker Street. DOB: 04/12/1988.", "model":"gemini-3.8-flash", "privacyMode":"STRICT", "reviewed":true}
                 """;
 
         mvc.perform(post("/api/chats/{id}/messages", chatId)
@@ -112,32 +148,67 @@ class ChatControllerTest {
                         .content(sendRequest))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.userMessage.content").value(
-                        "My name is [PERSON_1]. My ATM PIN is [PIN_1]. Email [EMAIL_1]."))
+                        "My name is [PERSON_1]. My ATM PIN is [PIN_1]. Email [EMAIL_1]. Home: [ADDRESS_1]. DOB: [DATE_OF_BIRTH_1]."))
                 .andExpect(jsonPath("$.userMessage.privacy.mode").value("STRICT"))
-                .andExpect(jsonPath("$.userMessage.privacy.piiCount").value(3))
+                .andExpect(jsonPath("$.userMessage.privacy.piiCount").value(5))
                 .andExpect(jsonPath("$.assistantMessage.content").value("Fake Gemini response"));
 
         org.junit.jupiter.api.Assertions.assertEquals(
-                "My name is [PERSON_1]. My ATM PIN is [PIN_1]. Email [EMAIL_1].",
+                "My name is [PERSON_1]. My ATM PIN is [PIN_1]. Email [EMAIL_1]. Home: [ADDRESS_1]. DOB: [DATE_OF_BIRTH_1].",
                 fakeAiProviderGateway.lastPrompt.get());
         org.junit.jupiter.api.Assertions.assertEquals(1, piiMappings.count());
         var encryptedMapping = piiMappings.findAll().get(0);
         org.junit.jupiter.api.Assertions.assertFalse(encryptedMapping.getCiphertextBase64().contains("Alex Morgan"));
         org.junit.jupiter.api.Assertions.assertFalse(encryptedMapping.getCiphertextBase64().contains("7319"));
         org.junit.jupiter.api.Assertions.assertFalse(encryptedMapping.getCiphertextBase64().contains("alex.morgan@example.test"));
+        org.junit.jupiter.api.Assertions.assertFalse(encryptedMapping.getCiphertextBase64().contains("221B Baker Street"));
+        org.junit.jupiter.api.Assertions.assertFalse(encryptedMapping.getCiphertextBase64().contains("04/12/1988"));
 
         mvc.perform(get("/api/chats/{id}/messages", chatId)
                         .header("Authorization", bearer(userToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].content").value(
-                        "My name is [PERSON_1]. My ATM PIN is [PIN_1]. Email [EMAIL_1]."))
+                        "My name is [PERSON_1]. My ATM PIN is [PIN_1]. Email [EMAIL_1]. Home: [ADDRESS_1]. DOB: [DATE_OF_BIRTH_1]."))
                 .andExpect(jsonPath("$[0].content", org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.containsString("Alex Morgan"))))
                 .andExpect(jsonPath("$[0].content", org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.containsString("7319"))))
                 .andExpect(jsonPath("$[0].content", org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.containsString("alex.morgan@example.test"))));
+
+        mvc.perform(get("/api/dashboard").header("Authorization", bearer(userToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalRequests").value(1))
+                .andExpect(jsonPath("$.completedRequests").value(1))
+                .andExpect(jsonPath("$.failedRequests").value(0))
+                .andExpect(jsonPath("$.conversations").value(1))
+                .andExpect(jsonPath("$.detectedEntities").value(5))
+                .andExpect(jsonPath("$.privacyMode").value("STRICT"))
+                .andExpect(jsonPath("$.providerUsage[0].modelId").value("gemini-3.8-flash"))
+                .andExpect(jsonPath("$.providerUsage[0].requests").value(1))
+                .andExpect(jsonPath("$.recentRequests[0].status").value("COMPLETED"));
+    }
+
+    @Test
+    void dashboardRetainsSafeFailedProviderRequestStatus() throws Exception {
+        UUID chatId = createChat(userToken);
+        fakeAiProviderGateway.failNext.set(true);
+
+        mvc.perform(post("/api/chats/{id}/messages", chatId)
+                        .header("Authorization", bearer(userToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"content\":\"Hello\",\"model\":\"gemini-3.8-flash\",\"privacyMode\":\"STRICT\",\"reviewed\":false}"))
+                .andExpect(status().isBadGateway());
+
+        mvc.perform(get("/api/dashboard").header("Authorization", bearer(userToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalRequests").value(1))
+                .andExpect(jsonPath("$.completedRequests").value(0))
+                .andExpect(jsonPath("$.failedRequests").value(1))
+                .andExpect(jsonPath("$.recentRequests[0].status").value("FAILED"))
+                .andExpect(jsonPath("$.recentRequests[0].errorCode").value("HTTP_502"))
+                .andExpect(jsonPath("$.recentRequests[0].errorSummary").value("Provider request failed."));
     }
 
     @Test
@@ -209,6 +280,7 @@ class ChatControllerTest {
 
     static class FakeAiProviderGateway implements AiProviderGateway {
         private final AtomicReference<String> lastPrompt = new AtomicReference<>();
+        private final AtomicBoolean failNext = new AtomicBoolean();
 
         @Override
         public List<AiModelResponse> models() {
@@ -224,6 +296,10 @@ class ChatControllerTest {
         @Override
         public String generate(String sanitizedPrompt, String model) {
             lastPrompt.set(sanitizedPrompt);
+            if (failNext.getAndSet(false)) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY, "Fake provider failure including secret-like details");
+            }
             return "Fake Gemini response";
         }
     }

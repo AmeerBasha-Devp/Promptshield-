@@ -11,4 +11,5 @@ import java.util.UUID;
 public interface ChatConversationRepository extends JpaRepository<ChatConversation, UUID> {
     List<ChatConversation> findAllByUserOrderByUpdatedAtDesc(User user);
     Optional<ChatConversation> findByIdAndUser(UUID id, User user);
+    long countByUser_Id(UUID userId);
 }

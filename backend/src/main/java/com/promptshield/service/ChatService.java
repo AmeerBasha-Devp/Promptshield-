@@ -30,23 +30,26 @@ public class ChatService {
 
     private static final String NEW_CHAT_TITLE = "New chat";
     private static final Pattern PLACEHOLDER = Pattern.compile(
-            "\\[(?:API_KEY|CARD|SSN|PIN|EMAIL|PHONE|IP_ADDRESS|PERSON)_\\d+\\]");
+            "\\[(?:API_KEY|CARD|SSN|PIN|EMAIL|PHONE|IP_ADDRESS|PERSON|ADDRESS|LOCATION|DATE_OF_BIRTH|PASSPORT|BANK_ACCOUNT)_\\d+\\]");
     private final ChatConversationRepository conversations;
     private final ChatMessageRepository messages;
     private final UserRepository users;
     private final PrivacySanitizationService sanitization;
     private final AiProviderGateway aiProvider;
     private final EncryptedPiiMappingService piiMappings;
+    private final ChatRequestMonitoringService monitoring;
 
     public ChatService(ChatConversationRepository conversations, ChatMessageRepository messages,
                        UserRepository users, PrivacySanitizationService sanitization,
-                       AiProviderGateway aiProvider, EncryptedPiiMappingService piiMappings) {
+                       AiProviderGateway aiProvider, EncryptedPiiMappingService piiMappings,
+                       ChatRequestMonitoringService monitoring) {
         this.conversations = conversations;
         this.messages = messages;
         this.users = users;
         this.sanitization = sanitization;
         this.aiProvider = aiProvider;
         this.piiMappings = piiMappings;
+        this.monitoring = monitoring;
     }
 
     public List<AiModelResponse> listModels() {
@@ -84,6 +87,7 @@ public class ChatService {
     public void deleteChat(String email, UUID chatId) {
         ChatConversation conversation = requireConversation(email, chatId);
         piiMappings.deleteForConversation(conversation.getId());
+        monitoring.deleteForConversation(conversation.getId());
         conversations.delete(conversation);
     }
 
@@ -122,8 +126,19 @@ public class ChatService {
                     rawResult.placeholderValues());
         }
 
-        // Only the sanitized content is passed to the external provider.
-        String reply = aiProvider.generate(safeContent, request.model());
+        // Persist minimal telemetry separately so failed provider requests survive rollback.
+        UUID requestEventId = monitoring.start(conversation.getUser().getId(), conversation.getId(),
+                request.model(), request.privacyMode(), piiCount);
+        String reply;
+        try {
+            // Only the sanitized content is passed to the external provider.
+            reply = aiProvider.generate(safeContent, request.model());
+        } catch (RuntimeException ex) {
+            int status = ex instanceof ResponseStatusException responseStatus
+                    ? responseStatus.getStatusCode().value() : HttpStatus.BAD_GATEWAY.value();
+            monitoring.fail(requestEventId, status);
+            throw ex;
+        }
         ChatMessage assistantMessage = messages.save(new ChatMessage(
                 conversation, "assistant", reply, request.model(), null, null));
 
@@ -133,6 +148,7 @@ public class ChatService {
         conversation.setModel(request.model());
         conversation.touch();
         conversations.save(conversation);
+        monitoring.complete(requestEventId);
 
         return new SendChatMessageResponse(
                 toMessage(userMessage), toMessage(assistantMessage), toSummary(conversation));

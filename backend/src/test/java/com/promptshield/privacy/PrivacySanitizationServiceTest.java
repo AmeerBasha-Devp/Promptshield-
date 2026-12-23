@@ -100,13 +100,135 @@ class PrivacySanitizationServiceTest {
     }
 
     @Test
-    void onlyDetectsNamesWhenIntroducedBySupportedContextPhrase() {
-        String text = "Alex Morgan will review this.";
+    void masksCommonNameCandidatesWithoutAnIntroductionPhrase() {
+        String text = "Alex Morgan and Ameer Basha will review this.";
+
+        var result = service.sanitize(text, PrivacyMode.STRICT);
+
+        assertEquals("[PERSON_1] and [PERSON_2] will review this.", result.sanitizedText());
+        assertEquals(2, result.piiCount());
+        assertEquals("Alex Morgan", service.sanitizeWithMapping(text, PrivacyMode.STRICT)
+                .placeholderValues().get("[PERSON_1]"));
+        assertEquals("Ameer Basha", service.sanitizeWithMapping(text, PrivacyMode.STRICT)
+                .placeholderValues().get("[PERSON_2]"));
+    }
+
+    @Test
+    void doesNotMaskCommonCapitalizedPlaceNamesAsPeople() {
+        String text = "We visited New York and the United States office.";
 
         var result = service.sanitize(text, PrivacyMode.STRICT);
 
         assertEquals(text, result.sanitizedText());
         assertEquals(0, result.piiCount());
+    }
+
+    @Test
+    void detectsCuedAccentedHyphenatedAndParticleNames() {
+        var result = service.sanitize(
+                "Contact: José da Silva. My full name is María-José García. Jean-Luc Picard emailed us.",
+                PrivacyMode.STRICT);
+
+        assertEquals("Contact: [PERSON_1]. My full name is [PERSON_2]. [PERSON_3] emailed us.",
+                result.sanitizedText());
+        assertEquals(3, result.piiCount());
+    }
+
+    @Test
+    void detectsDirectionalUsAndUkStreetAddressesWithPostalCodes() {
+        var result = service.sanitize(
+                "Ship to 1600 Pennsylvania Avenue NW, Washington, DC 20500 or 221B Baker Street, London W1U 6RS.",
+                PrivacyMode.STRICT);
+
+        assertEquals("Ship to [ADDRESS_1] or [ADDRESS_2].", result.sanitizedText());
+        assertEquals(2, result.piiCount());
+    }
+
+    @Test
+    void doesNotTreatKnownPlaceNameAliceSpringsAsPerson() {
+        String text = "Alice Springs is an Australian city.";
+
+        var result = service.sanitize(text, PrivacyMode.STRICT);
+
+        assertEquals(text, result.sanitizedText());
+        assertEquals(0, result.piiCount());
+    }
+
+    @Test
+    void uncuedHyphenatedNameUsesKnownGivenNamePrefix() {
+        var result = service.sanitize("Jean-Luc Picard is the captain.", PrivacyMode.STRICT);
+
+        assertEquals("[PERSON_1] is the captain.", result.sanitizedText());
+        assertEquals(1, result.piiCount());
+    }
+
+    @Test
+    void masksStreetAddressAndApartmentDetails() {
+        var result = service.sanitize("Please send it to 221B Baker Street, Apt 4B.", PrivacyMode.STRICT);
+
+        assertEquals("Please send it to [ADDRESS_1].", result.sanitizedText());
+        assertEquals(1, result.piiCount());
+        assertEquals("ADDRESS", result.detections().get(0).type());
+    }
+
+    @Test
+    void masksNewPiiTypesTogetherInOnePrompt() {
+        var result = service.sanitize(
+                "My name is Alex Morgan. My ATM PIN is 7319. Email alex.morgan@example.test. " +
+                        "Home: 221B Baker Street. DOB: 04/12/1988.", PrivacyMode.STRICT);
+
+        assertEquals("My name is [PERSON_1]. My ATM PIN is [PIN_1]. Email [EMAIL_1]. " +
+                "Home: [ADDRESS_1]. DOB: [DATE_OF_BIRTH_1].", result.sanitizedText());
+        assertEquals(5, result.piiCount());
+    }
+
+    @Test
+    void masksContextualLocationDateOfBirthPassportAndBankAccount() {
+        var result = service.sanitize(
+                "I live in London. DOB: 04/12/1988. Passport number: X1234567. Account no: 123456789012.",
+                PrivacyMode.STRICT);
+
+        assertEquals("I live in [LOCATION_1]. DOB: [DATE_OF_BIRTH_1]. " +
+                "Passport number: [PASSPORT_1]. Account no: [BANK_ACCOUNT_1].", result.sanitizedText());
+        assertEquals(4, result.piiCount());
+        assertTrue(result.detections().stream().anyMatch(d -> d.type().equals("LOCATION")));
+        assertTrue(result.detections().stream().anyMatch(d -> d.type().equals("DATE_OF_BIRTH")));
+        assertTrue(result.detections().stream().anyMatch(d -> d.type().equals("PASSPORT")));
+        assertTrue(result.detections().stream().anyMatch(d -> d.type().equals("BANK_ACCOUNT")));
+    }
+
+    @Test
+    void masksAddressAndUncuedNameAlongsideContextualLocationAndIdentifiers() {
+        var result = service.sanitize(
+                "Alex Morgan lives in London at 221B Baker Street. DOB: 04/12/1988. Passport number: X1234567.",
+                PrivacyMode.STRICT);
+
+        assertEquals("[PERSON_1] lives in [LOCATION_1] at [ADDRESS_1]. " +
+                "DOB: [DATE_OF_BIRTH_1]. Passport number: [PASSPORT_1].", result.sanitizedText());
+        assertEquals(5, result.piiCount());
+    }
+
+    @Test
+    void balancedModeAlsoMasksAddressAndExplicitPersonalIdentifiersButKeepsPersonAndLocation() {
+        var result = service.sanitize(
+                "Alex Morgan lives in London at 12 King Street. DOB: 1990-05-04.", PrivacyMode.BALANCED);
+
+        assertEquals("Alex Morgan lives in London at [ADDRESS_1]. DOB: [DATE_OF_BIRTH_1].", result.sanitizedText());
+        assertEquals(2, result.piiCount());
+        assertTrue(result.detections().stream().noneMatch(d -> d.type().equals("PERSON")));
+        assertTrue(result.detections().stream().noneMatch(d -> d.type().equals("LOCATION")));
+    }
+
+    @Test
+    void offModeScansExpandedTypesButDoesNotChangeText() {
+        String text = "I live in London at 12 King Street.";
+
+        var result = service.sanitize(text, PrivacyMode.OFF);
+
+        assertEquals(text, result.sanitizedText());
+        assertEquals(2, result.piiCount());
+        assertTrue(result.detections().stream().anyMatch(d -> d.type().equals("ADDRESS")));
+        assertTrue(result.detections().stream().anyMatch(d -> d.type().equals("LOCATION")));
     }
 
     @Test

@@ -54,6 +54,9 @@ export const PII_LABELS = {
   PERSON: "Name",
   ADDRESS: "Address",
   DATE_OF_BIRTH: "Date of birth",
+  LOCATION: "Location",
+  PASSPORT: "Passport number",
+  BANK_ACCOUNT: "Bank account",
 };
 
 export const piiLabel = (type) => PII_LABELS[type] || type.replace(/_/g, " ").toLowerCase();

@@ -26,6 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "DB_PASSWORD=test-only-password",
         "JWT_SECRET=VGhpc0lzQVNlY3VyZVRlc3RTZWNyZXRLZXlGb3JQcm9tcHRTaGllbGQxMjM=",
         "app.cors.allowed-origins=http://localhost:5173",
+        "spring.flyway.enabled=false",
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
 @AutoConfigureMockMvc
@@ -88,6 +89,22 @@ class PrivacyControllerTest {
                 .andExpect(jsonPath("$.piiCount").value(1))
                 .andExpect(jsonPath("$.detections[0].type").value("EMAIL"))
                 .andExpect(jsonPath("$.detections[0].placeholder").value("[EMAIL_1]"));
+    }
+
+    @Test
+    void apiMasksUnpromptedNameAddressLocationAndContextualIdentifiers() throws Exception {
+        performAuthenticated("""
+                        {"text":"Alex Morgan lives in London at 221B Baker Street. DOB: 04/12/1988. Passport number: X1234567.","mode":"STRICT"}
+                        """)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sanitizedText").value(
+                        "[PERSON_1] lives in [LOCATION_1] at [ADDRESS_1]. DOB: [DATE_OF_BIRTH_1]. Passport number: [PASSPORT_1]."))
+                .andExpect(jsonPath("$.piiCount").value(5))
+                .andExpect(jsonPath("$.detections[?(@.type == 'PERSON')]", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.detections[?(@.type == 'LOCATION')]", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.detections[?(@.type == 'ADDRESS')]", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.detections[?(@.type == 'DATE_OF_BIRTH')]", org.hamcrest.Matchers.hasSize(1)))
+                .andExpect(jsonPath("$.detections[?(@.type == 'PASSPORT')]", org.hamcrest.Matchers.hasSize(1)));
     }
 
     @Test
